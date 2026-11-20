@@ -1,0 +1,33 @@
+# Hidden Markov models and Sequential Monte-Carlo methods project
+
+Un projet de Aurélien TARROUX, Émile GUILLAUME, Quentin COMMELIN et Rémy SIAHAAN--GENSOLLEN. [English version](README.md)
+
+Nous reproduisons l’expérience de l’agent en mouvement de la section 5.3. Après 61 observations, le modèle génère 87 images où l’agent disparaît derrière l’occulteur puis réapparaît. [Article](https://proceedings.mlr.press/v235/mastrototaro24a.html) · [Code des auteurs](https://bitbucket.org/amastrot/ovsmc/)
+
+| Version | Modifications | Durée sur RTX 5050 Laptop |
+| --- | --- | --- |
+| TensorFlow original | VRNN convolutionnel des auteurs, GRU de 32 unités et latent de 128 dimensions. | 11 h 37 min 47 s. Le calcul produit des NaN en fin d’entraînement. |
+| TensorFlow en graphe | Même réseau et 99 999 mises à jour. Nous traçons chaque mise à jour et calculons le score de Bernoulli à partir des logits lorsque le sigmoid s’arrondit à 0 ou 1. | 2 h 17 min 25 s d’entraînement, compilation et reprise comprises. |
+| Torch BF16 mixte | Décodeur spatial, GRU de 24 unités, latent de 32 dimensions et proposition ReGLU. | 18,08 s à froid · 4,07–5,58 s à chaud. |
+| Torch FP8 mixte | Décodeur spatial, GRU de 32 unités et latent de 32 dimensions. Nous compilons la proposition à porte sigmoïde avec `torch.compile`. | 14,73–18,43 s à froid · 3,57–4,52 s à chaud. |
+
+Les deux variantes Torch apprennent sur environ 50 000 images réparties en segments parallèles. Nous ajustons la diffusion horizontale sur la vidéo d’apprentissage. Les deux variantes reproduisent l’occultation et la réapparition. Sur chacun des huit lots, soit 460 clips, les intervalles appariés à 95 % restent dans nos marges de présence, de vitesse et de nombre de traversées. [Mesures de validation](data/reference_validation.csv)
+
+Les temps Torch incluent l’entraînement et la sauvegarde des cinq trajectoires. À chaud, chaque essai repart de poids neufs dans un processus Python et CUDA déjà initialisé.
+
+## Utilisation
+
+Utilisez Linux ou WSL2 avec un GPU NVIDIA, [uv](https://docs.astral.sh/uv/) et un compilateur C. Le premier lancement installe l’environnement et écrit les résultats dans `results/reproduction/`.
+
+```bash
+./run bf16 --validate
+./run fp8 --validate
+./run tensorflow-graph
+./run tensorflow-original
+```
+
+L’option `--validate` ajoute les contrôles sur les 460 clips. La commande `./run tensorflow-graph --steps 43` vérifie le lancement TensorFlow.
+
+## Licence
+
+[MIT](LICENSE) pour le code du projet. Le lanceur récupère le code des auteurs à partir de sa révision d’origine.

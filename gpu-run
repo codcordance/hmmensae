@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( $# < 2 )) || [[ "$1" != torch && "$1" != tensorflow ]]; then
+    printf 'Usage: %s {torch|tensorflow} COMMAND [ARG ...]\n' "$0" >&2
+    exit 2
+fi
+
+project="$1"
+shift
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+cd -- "$root/$project"
+export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
+if [[ ! -x "$UV_PROJECT_ENVIRONMENT/bin/python" ]]; then
+    printf 'Environnement absent dans %s. Exécuter uv sync avant le calcul.\n' "$PWD" >&2
+    exit 1
+fi
+
+lock_dir="$root/.gpu-locks"
+mkdir -p -- "$lock_dir"
+exec 8>>"$lock_dir/torch-queue.lock"
+exec 9>>"$lock_dir/device.lock"
+
+if [[ "$project" == torch ]]; then
+    # Shared locks register all waiting Torch processes before they queue for the GPU.
+    flock --shared 8
+    flock --exclusive 9
+    flock --unlock 8
+else
+    # The exclusive queue lock lets TensorFlow start only when no Torch job is waiting.
+    while true; do
+        if flock --nonblock --exclusive 8; then
+            if flock --nonblock --exclusive 9; then
+                flock --unlock 8
+                break
+            fi
+            flock --unlock 8
+        fi
+        sleep 0.25
+    done
+fi
+
+# Keep the device lock open across exec for the life of the command.
+exec 8>&-
+exec uv run --no-sync -- "$@"

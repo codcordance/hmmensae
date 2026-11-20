@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+toolkit="$root/tensorflow/.cuda-toolkit"
+triton=("$root"/torch/.venv/lib/python*/site-packages/triton/backends/nvidia)
+libraries=("$root"/tensorflow/.cuda11/nvidia/*/lib)
+if [[ ! -x "${triton[0]}/bin/ptxas-blackwell" || ! -d "${libraries[0]}" ]]; then
+    printf 'The locked Torch environment and local CUDA 11 libraries must be present.\n' >&2
+    exit 1
+fi
+mkdir -p -- "$toolkit/bin" "$toolkit/nvvm/libdevice"
+ln -sfn -- "${triton[0]}/bin/ptxas-blackwell" "$toolkit/bin/ptxas"
+ln -sfn -- "${triton[0]}/lib/libdevice.10.bc" "$toolkit/nvvm/libdevice/libdevice.10.bc"
+cuda_libraries="$(printf '%s:' "${libraries[@]}")"
+export LD_LIBRARY_PATH="${cuda_libraries%:}:/usr/lib/wsl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export PATH="$toolkit/bin:$PATH" XLA_FLAGS="--xla_gpu_cuda_data_dir=$toolkit${XLA_FLAGS:+ $XLA_FLAGS}"
+export CUDA_CACHE_MAXSIZE=2147483648 TF_FORCE_GPU_ALLOW_GROWTH=true MPLBACKEND=Agg PYTHONDONTWRITEBYTECODE=1
+exec "$root/gpu-run" tensorflow "$@"

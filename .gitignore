@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.gpu-locks/
+.cuda11/
+.cuda-toolkit/
+results/
+/.archive/
+/section_5_2/
+/tensorflow/upstream/
+/mastrototaro24a.pdf
+*:Zone.Identifier
