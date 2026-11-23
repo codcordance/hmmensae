@@ -40,6 +40,18 @@ Add `--images 150` for a short run or `--appareil cuda` to require a GPU. The ex
 
 Add `--wandb-project hmmensae` to track losses, ESS, visible-pixel error and effective lags in W&B. Use `--lags 20` to change the history window. Runs stay offline until you connect a W&B account. After `wandb login`, use `wandb sync` with the run's `offline-run-*` directory.
 
+### 100,000-frame run
+
+Create a private `hmmensae` project in W&B Models. Replace `YOUR_ENTITY` with the user or team name from the project URL.
+
+```bash
+uv run --locked --project torch --group notebook wandb login --verify
+uv run --locked --project torch --group notebook python -m quentin_torch.run_long --entite YOUR_ENTITY --verifier
+uv run --locked --project torch --group notebook python -m quentin_torch.run_long --entite YOUR_ENTITY
+```
+
+The run starts from fresh weights and uses 40 lags. It saves a checkpoint every 1,000 frames in `results/quentin/long-100000-lag40/`. Repeat the same command to resume on the same device and W&B run. Add `--appareil cuda` to require CUDA.
+
 ## License
 
 [MIT](LICENSE) for this project's code. The launcher fetches the authors' source from its pinned upstream revision.

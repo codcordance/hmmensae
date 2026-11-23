@@ -81,9 +81,10 @@ def sauvegarder(resultat, chemin):
 
 
 def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetre=40,
-              graine=42, reprise=None, suivre=None, intervalle=250, graphe_cuda=True):
+              graine=42, reprise=None, suivre=None, intervalle=250, graphe_cuda=True,
+              checkpoint=None, intervalle_checkpoint=1000):
     """Parcourir les images dans l’ordre, avec deux mises à jour Adam par image."""
-    if intervalle < 1 or min(N, L, longueur_fenetre) < 1:
+    if min(intervalle, intervalle_checkpoint, N, L, longueur_fenetre) < 1:
         raise ValueError("Les tailles du filtre et l'intervalle de suivi doivent être positifs.")
     fin = len(images) if nombre_images is None else nombre_images
     if not 2 <= fin <= len(images):
@@ -185,6 +186,16 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
         return (bord_suivant, x_suivant, scores_p.detach()), suivi, predictions
 
     chrono = perf_counter()
+    duree_precedente = reprise.get("duree_cumulee_s", reprise["duree_s"]) if reprise else 0.0
+
+    def etat_sauvegarde(instant, valeurs, predictions):
+        duree = perf_counter() - chrono
+        return dict(reglages=reglages, prochain_instant=instant, reseaux=copier_reseaux(reseaux),
+                    etat=tuple(valeur.detach().cpu() for valeur in etat),
+                    optimiseur_proposition=optim_q.state_dict(), optimiseur_modele=optim_p.state_dict(),
+                    alea=alea.get_state(), mesures=valeurs.clone(), predictions=predictions.detach().cpu(),
+                    duree_s=duree, duree_cumulee_s=duree_precedente + duree)
+
     graphe = None
     # Trois pas à taille fixe initialisent cuDNN sur le flux de capture.
     premier_pas_fixe = max(debut, longueur_fenetre)
@@ -219,15 +230,21 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
         mesures[t - 1].copy_(suivi)
 
         # Transférer les métriques par blocs pour éviter une synchronisation à chaque image.
-        if (t + 1) % intervalle == 0 or t == fin - 1:
+        instant = t + 1
+        publier = instant % intervalle == 0 or instant == fin
+        sauvegarde_periodique = checkpoint is not None and instant % intervalle_checkpoint == 0 and instant < fin
+        if publier or sauvegarde_periodique:
             valeurs = mesures[:t].cpu()
             if not torch.isfinite(valeurs).all():
-                raise RuntimeError(f"Perte ou poids non finis avant l'image {t + 1}.")
-            if suivre is not None:
-                suivre(t + 1, valeurs.numpy(), perf_counter() - chrono)
+                raise RuntimeError(f"Perte ou poids non finis avant l'image {instant}.")
+            if sauvegarde_periodique:
+                sauvegarder(etat_sauvegarde(instant, valeurs, predictions), checkpoint)
+            if publier and suivre is not None and (instant < fin or checkpoint is None):
+                suivre(instant, valeurs.numpy(), perf_counter() - chrono)
 
-    return dict(reglages=reglages, prochain_instant=fin,
-                reseaux=copier_reseaux(reseaux), etat=tuple(valeur.detach().cpu() for valeur in etat),
-                optimiseur_proposition=optim_q.state_dict(), optimiseur_modele=optim_p.state_dict(),
-                alea=alea.get_state(), mesures=valeurs, predictions=predictions.detach().cpu(),
-                duree_s=perf_counter() - chrono)
+    resultat = etat_sauvegarde(fin, valeurs, predictions)
+    if checkpoint is not None:
+        sauvegarder(resultat, checkpoint)
+        if suivre is not None:
+            suivre(fin, valeurs.numpy(), resultat["duree_s"])
+    return resultat

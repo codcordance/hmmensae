@@ -40,6 +40,18 @@ Ajoutez `--images 150` pour une vérification courte ou `--appareil cuda` pour e
 
 Ajoutez `--wandb-project hmmensae` pour suivre les pertes, l’ESS, l’erreur visible et les lags effectifs dans W&B. `--lags 20` change la fenêtre de l’essai. Le journal W&B reste hors ligne si le compte n’est pas connecté. Une fois connecté avec `wandb login`, synchronisez le dossier `offline-run-*` de l’essai avec `wandb sync`.
 
+### Entraînement sur 100 000 images
+
+Créez le projet privé `hmmensae` dans W&B Models. Remplacez `TON_ESPACE` par le nom du compte ou de l’équipe dans l’URL du projet.
+
+```bash
+uv run --locked --project torch --group notebook wandb login --verify
+uv run --locked --project torch --group notebook python -m quentin_torch.run_long --entite TON_ESPACE --verifier
+uv run --locked --project torch --group notebook python -m quentin_torch.run_long --entite TON_ESPACE
+```
+
+L’entraînement part de poids neufs et utilise 40 lags. Il sauvegarde un point de reprise toutes les 1 000 images dans `results/quentin/long-100000-lag40/`. Relancez la même commande pour reprendre sur le même appareil et dans le même run W&B. Ajoutez `--appareil cuda` pour exiger CUDA.
+
 ## Licence
 
 [MIT](LICENSE) pour le code du projet. Le lanceur récupère le code des auteurs à partir de sa révision d’origine.

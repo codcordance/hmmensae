@@ -34,7 +34,7 @@ def mode_wandb(base_url):
 
 
 @contextmanager
-def suivi_wandb(projet, dossier, parametres):
+def suivi_wandb(projet, dossier, parametres, *, entite=None, identifiant=None, mode=None):
     if not projet:
         yield lambda mesures, duree=None: None
         return
@@ -43,15 +43,16 @@ def suivi_wandb(projet, dossier, parametres):
     dossier = Path(dossier)
     dossier.mkdir(parents=True, exist_ok=True)
     settings = wandb.Settings(disable_code=True, disable_git=True, save_code=False, console="off")
-    mode = mode_wandb(settings.base_url)
+    mode = mode or mode_wandb(settings.base_url)
     lags = parametres["longueur_fenetre"]
     N = parametres["particules_modele"]
     nom = f"torch-lag{lags}-{parametres['appareil']}-{dossier.name}"
-    with wandb.init(project=projet, dir=str(dossier), name=nom, config=parametres,
-                    settings=settings, mode=mode) as run:
+    with wandb.init(project=projet, entity=entite, id=identifiant, dir=str(dossier), name=nom,
+                    config=parametres, settings=settings, mode=mode,
+                    resume="allow" if identifiant and mode == "online" else None) as run:
         run.define_metric("train/image")
         run.define_metric("train/*", step_metric="train/image")
-        position = 0
+        position = max(0, run.step - 1)
 
         def ajouter(mesures, duree=None):
             nonlocal position
@@ -65,8 +66,8 @@ def suivi_wandb(projet, dossier, parametres):
                 if duree is not None and t == len(mesures):
                     diagnostics["train/duree_s"] = duree
                     diagnostics["train/images_par_s"] = t / duree
-                run.log(diagnostics, step=t)
-            position = len(mesures)
+                run.log(diagnostics, step=t, commit=True)
+            position = max(position, len(mesures))
             if position:
                 run.summary["images_traitees"] = position + 1
 

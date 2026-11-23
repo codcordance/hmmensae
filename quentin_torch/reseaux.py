@@ -52,3 +52,22 @@ def memoire_recurrente(dimension_latente, dimension_memoire):
     nn.init.zeros_(gru.bias_ih_l0)
     nn.init.zeros_(gru.bias_hh_l0)
     return gru
+
+
+def construire_reseaux(appareil):
+    """Instancier l’architecture du notebook pour un entraînement neuf."""
+    x, h = 128, 32
+    reseaux = dict(
+        encodeur=encodeur_convolutionnel(),
+        transition_commune=dense(h, x, nn.ReLU()),
+        transition_mu=dense(x, x),
+        transition_sigma=dense(x, x, nn.Softplus()),
+        proposition1=dense(h + 32, x, nn.ReLU()),
+        proposition2=dense(x, x, nn.ReLU()),
+        proposition_mu=dense(x, x),
+        proposition_sigma=dense(x, x, nn.Softplus()),
+        transformation_latente=dense(x, x, nn.ReLU()),
+        decodeur=decodeur_convolutionnel(x, h),
+        gru=memoire_recurrente(x, h),
+    )
+    return {nom: reseau.to(appareil) for nom, reseau in reseaux.items()}
