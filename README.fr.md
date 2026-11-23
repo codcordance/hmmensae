@@ -30,15 +30,15 @@ L’option `--validate` ajoute les contrôles sur les 460 clips. La commande `./
 
 ## Notebook de Quentin
 
-[Version Keras](moving_agent_fait_maison.ipynb) et [adaptation Torch](moving_agent_torch.ipynb). Le notebook Torch garde le VRNN convolutionnel, les deux mises à jour Adam et l’historique de 40 images. Il affiche les pertes, l’ESS et l’erreur de reconstruction sur les pixels visibles pendant l’entraînement.
+[Version Keras de Quentin](moving_agent_fait_maison.ipynb) et [adaptation Torch](moving_agent_torch.ipynb). Le notebook Torch détaille la simulation, le VRNN convolutionnel, le filtre à 40 lags et la reprise sur sauvegarde. Il affiche les pertes, l’ESS, les reconstructions et l’erreur sur les pixels visibles.
 
 ```bash
-uv run --locked --project torch --group notebook python -m quentin_torch.executer
+uv run --locked --project torch --group notebook python -m quentin_torch.executer --images 150 --appareil cuda
 ```
 
-Ajoutez `--images 150` pour une vérification courte ou `--appareil cuda` pour exiger le GPU. Le notebook exécuté, les états du filtre et le CSV de suivi sont dans `results/quentin/`.
+Retirez `--images 150` pour utiliser les 9 999 images du notebook. Sans `--appareil cuda`, le lanceur choisit CUDA quand il est disponible. Le notebook exécuté, les états du filtre et le CSV de suivi sont dans `results/quentin/`.
 
-Ajoutez `--wandb-project hmmensae` pour suivre les pertes, l’ESS, l’erreur visible et les lags effectifs dans W&B. `--lags 20` change la fenêtre de l’essai. Le journal W&B reste hors ligne si le compte n’est pas connecté. Une fois connecté avec `wandb login`, synchronisez le dossier `offline-run-*` de l’essai avec `wandb sync`.
+Ajoutez `--wandb-project hmmensae` pour suivre les pertes, l’ESS, l’erreur visible et les lags effectifs dans W&B. `--lags 20` change la fenêtre de l’essai. Pour garder le journal local, préfixez la commande par `WANDB_MODE=offline`.
 
 ### Entraînement sur 100 000 images
 
@@ -46,13 +46,15 @@ Créez le projet privé `hmmensae` dans W&B Models. Remplacez `TON_ESPACE` par l
 
 ```bash
 uv run --locked --project torch --group notebook wandb login --verify
-uv run --locked --project torch --group notebook python -m quentin_torch.run_long --entite TON_ESPACE --verifier
-uv run --locked --project torch --group notebook python -m quentin_torch.run_long --entite TON_ESPACE
+uv run --locked --project torch --group notebook python -m quentin_torch.run_long --entite TON_ESPACE --appareil cuda --verifier
+uv run --locked --project torch --group notebook python -m quentin_torch.run_long --entite TON_ESPACE --appareil cuda
 ```
 
-L’entraînement part de poids neufs et utilise 40 lags. Il sauvegarde un point de reprise toutes les 1 000 images dans `results/quentin/long-100000-lag40/`. Relancez la même commande pour reprendre sur le même appareil et dans le même run W&B. Ajoutez `--appareil cuda` pour exiger CUDA.
+L’entraînement part de poids neufs et utilise 40 lags. Il sauvegarde un point de reprise toutes les 1 000 images dans `results/quentin/long-100000-lag40/`. Relancez la même commande pour reprendre sur le même appareil et dans le même run W&B. Utilisez `--dossier` pour démarrer un nouvel essai.
 
 W&B affiche les courbes brutes et lissées sur 100 et 1 000 images, les quantiles d’ESS et l’erreur sur les pixels visibles selon que l’agent est visible ou entièrement occulté. Chaque sauvegarde ajoute une image avec l’observation, la reconstruction pondérée, son erreur et son incertitude, ainsi que les trois particules de poids maximal.
+
+Sur RTX 5050 Laptop, cet essai a pris 6 min 30 s d’entraînement et 7 min 28 s jusqu’à la fin de la synchronisation. L’erreur visible mesure la reconstruction filtrée après observation de l’image courante. La génération autonome de la section 5.3 fait l’objet du protocole de validation présenté plus haut.
 
 ## Licence
 

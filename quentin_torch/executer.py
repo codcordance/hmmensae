@@ -19,6 +19,8 @@ def main():
     parser.add_argument("--wandb-project", help="Projet W&B pour les courbes et les paramètres du filtre.")
     parser.add_argument("--sortie", type=Path, default=ROOT / "results/quentin/moving_agent_torch_execute.ipynb")
     args = parser.parse_args()
+    if args.images is not None and not 100 <= args.images <= 9_999:
+        parser.error("Le nombre d’images doit être compris entre 100 et 9 999.")
     if args.lags is not None and args.lags < 1:
         parser.error("Le nombre de lags doit être positif.")
     if args.images is not None:

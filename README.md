@@ -30,15 +30,15 @@ Omit `--validate` to save the paper trajectories alone. Use `./run tensorflow-gr
 
 ## Quentin's notebook
 
-[Original Keras notebook](moving_agent_fait_maison.ipynb) and [Torch port](moving_agent_torch.ipynb). The port keeps the convolutional VRNN, the two Adam updates and the 40-frame history. It plots both losses, ESS and visible-pixel reconstruction error as training runs.
+[Quentin's Keras notebook](moving_agent_fait_maison.ipynb) and [Torch port](moving_agent_torch.ipynb). The Torch notebook walks through the simulation, convolutional VRNN, 40-lag particle filter and checkpoint recovery. It plots both losses, ESS, reconstructions and visible-pixel error.
 
 ```bash
-uv run --locked --project torch --group notebook python -m quentin_torch.executer
+uv run --locked --project torch --group notebook python -m quentin_torch.executer --images 150 --appareil cuda
 ```
 
-Add `--images 150` for a short run or `--appareil cuda` to require a GPU. The executed notebook, filter checkpoints and metrics CSV go to `results/quentin/`.
+Omit `--images 150` to use all 9,999 notebook frames. Without `--appareil cuda`, the launcher selects CUDA when available. The executed notebook, filter checkpoints and metrics CSV go to `results/quentin/`.
 
-Add `--wandb-project hmmensae` to track losses, ESS, visible-pixel error and effective lags in W&B. Use `--lags 20` to change the history window. Runs stay offline until you connect a W&B account. After `wandb login`, use `wandb sync` with the run's `offline-run-*` directory.
+Add `--wandb-project hmmensae` to track losses, ESS, visible-pixel error and effective lags in W&B. Use `--lags 20` to change the history window. Prefix the command with `WANDB_MODE=offline` to keep the log local.
 
 ### 100,000-frame run
 
@@ -46,13 +46,15 @@ Create a private `hmmensae` project in W&B Models. Replace `YOUR_ENTITY` with th
 
 ```bash
 uv run --locked --project torch --group notebook wandb login --verify
-uv run --locked --project torch --group notebook python -m quentin_torch.run_long --entite YOUR_ENTITY --verifier
-uv run --locked --project torch --group notebook python -m quentin_torch.run_long --entite YOUR_ENTITY
+uv run --locked --project torch --group notebook python -m quentin_torch.run_long --entite YOUR_ENTITY --appareil cuda --verifier
+uv run --locked --project torch --group notebook python -m quentin_torch.run_long --entite YOUR_ENTITY --appareil cuda
 ```
 
-The run starts from fresh weights and uses 40 lags. It saves a checkpoint every 1,000 frames in `results/quentin/long-100000-lag40/`. Repeat the same command to resume on the same device and W&B run. Add `--appareil cuda` to require CUDA.
+The run starts from fresh weights and uses 40 lags. It saves a checkpoint every 1,000 frames in `results/quentin/long-100000-lag40/`. Repeat the same command to resume on the same device and W&B run. Use `--dossier` to start a fresh run.
 
 W&B tracks raw curves, 100- and 1,000-frame rolling means, ESS quantiles and visible-pixel error both when the agent is visible and when it is fully occluded. Each checkpoint adds an image with the observation, the weighted reconstruction, its error and uncertainty, and the three highest-weight particles.
+
+On an RTX 5050 Laptop GPU, training took 6 min 30 s and synchronization finished 7 min 28 s after launch. Visible-pixel error measures filtered reconstruction after observing the current frame. The validation above covers the autonomous generation experiment in Section 5.3.
 
 ## License
 
