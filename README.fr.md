@@ -28,6 +28,18 @@ Utilisez Linux ou WSL2 avec un GPU NVIDIA, [uv](https://docs.astral.sh/uv/) et u
 
 L’option `--validate` ajoute les contrôles sur les 460 clips. La commande `./run tensorflow-graph --steps 43` vérifie le lancement TensorFlow.
 
+## Notebook de Quentin
+
+[Version Keras](moving_agent_fait_maison.ipynb) et [adaptation Torch](moving_agent_torch.ipynb). Le notebook Torch garde le VRNN convolutionnel, les deux mises à jour Adam et l’historique de 40 images. Il affiche les pertes, l’ESS et l’erreur de reconstruction sur les pixels visibles pendant l’entraînement.
+
+```bash
+uv run --locked --project torch --group notebook python -m quentin_torch.executer
+```
+
+Ajoutez `--images 150` pour une vérification courte ou `--appareil cuda` pour exiger le GPU. Le notebook exécuté, les états du filtre et le CSV de suivi sont dans `results/quentin/`.
+
+Ajoutez `--wandb-project hmmensae` pour suivre les pertes, l’ESS, l’erreur visible et les lags effectifs dans W&B. `--lags 20` change la fenêtre de l’essai. Le journal W&B reste hors ligne si le compte n’est pas connecté. Une fois connecté avec `wandb login`, synchronisez le dossier `offline-run-*` de l’essai avec `wandb sync`.
+
 ## Licence
 
 [MIT](LICENSE) pour le code du projet. Le lanceur récupère le code des auteurs à partir de sa révision d’origine.

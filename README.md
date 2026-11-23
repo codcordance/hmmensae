@@ -28,6 +28,18 @@ Use Linux or WSL2 with an NVIDIA GPU, [uv](https://docs.astral.sh/uv/) and a C c
 
 Omit `--validate` to save the paper trajectories alone. Use `./run tensorflow-graph --steps 43` for a short check.
 
+## Quentin's notebook
+
+[Original Keras notebook](moving_agent_fait_maison.ipynb) and [Torch port](moving_agent_torch.ipynb). The port keeps the convolutional VRNN, the two Adam updates and the 40-frame history. It plots both losses, ESS and visible-pixel reconstruction error as training runs.
+
+```bash
+uv run --locked --project torch --group notebook python -m quentin_torch.executer
+```
+
+Add `--images 150` for a short run or `--appareil cuda` to require a GPU. The executed notebook, filter checkpoints and metrics CSV go to `results/quentin/`.
+
+Add `--wandb-project hmmensae` to track losses, ESS, visible-pixel error and effective lags in W&B. Use `--lags 20` to change the history window. Runs stay offline until you connect a W&B account. After `wandb login`, use `wandb sync` with the run's `offline-run-*` directory.
+
 ## License
 
 [MIT](LICENSE) for this project's code. The launcher fetches the authors' source from its pinned upstream revision.
