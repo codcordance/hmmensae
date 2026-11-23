@@ -136,6 +136,9 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
     def mettre_a_jour(perte, groupe, optimiseur):
         gradients = torch.autograd.grad(perte, groupe)
         for parametre, gradient in zip(groupe, gradients, strict=True):
+            # cuDNN peut renvoyer un gradient NCHW pour un poids channels-last.
+            if cuda and gradient.stride() != parametre.stride():
+                gradient = gradient.new_empty_strided(parametre.shape, parametre.stride()).copy_(gradient)
             parametre.grad = gradient
         optimiseur.step()
         optimiseur.zero_grad(set_to_none=True)
