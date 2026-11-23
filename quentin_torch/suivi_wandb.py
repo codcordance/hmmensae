@@ -34,9 +34,9 @@ def mode_wandb(base_url):
 
 
 @contextmanager
-def suivi_wandb(projet, dossier, parametres, *, entite=None, identifiant=None, mode=None):
+def suivi_wandb(projet, dossier, parametres, *, entite=None, identifiant=None, mode=None, video=None):
     if not projet:
-        yield lambda mesures, duree=None: None
+        yield lambda mesures, duree=None, checkpoint=None: None
         return
     import wandb
 
@@ -52,10 +52,25 @@ def suivi_wandb(projet, dossier, parametres, *, entite=None, identifiant=None, m
                     resume="allow" if identifiant and mode == "online" else None) as run:
         run.define_metric("train/image")
         run.define_metric("train/*", step_metric="train/image")
+        if video is not None:
+            from .diagnostics import bilan_bloc, diagnostic_visuel, lissage
+
+            for groupe in ("lissage_100", "lissage_1000", "bloc", "images"):
+                run.define_metric(f"{groupe}/*", step_metric="train/image")
         position = max(0, run.step - 1)
 
-        def ajouter(mesures, duree=None):
+        def ajouter(mesures, duree=None, checkpoint=None):
             nonlocal position
+            if len(mesures) <= position:
+                return
+            if video is not None:
+                pixels, bilan = bilan_bloc(mesures, video, position, N, parametres["intervalle_checkpoint"])
+                lissages = {fenetre: lissage(mesures, position, fenetre) for fenetre in (100, 1000)}
+                if checkpoint is not None:
+                    bilan["images/reconstruction"] = wandb.Image(
+                        diagnostic_visuel(video[len(mesures), :, :, 0], checkpoint),
+                        caption=f"Reconstruction filtrée à l’image {len(mesures) + 1}",
+                    )
             for t, valeurs in enumerate(mesures[position:], start=position + 1):
                 diagnostics = {f"train/{cle}": float(valeur) for cle, valeur in zip(MESURES, valeurs, strict=True)}
                 diagnostics.update({
@@ -63,13 +78,20 @@ def suivi_wandb(projet, dossier, parametres, *, entite=None, identifiant=None, m
                     "train/lags_effectifs": min(t, lags),
                     "train/ess_relatif": diagnostics["train/ess"] / N,
                 })
+                if video is not None:
+                    indice = t - position - 1
+                    diagnostics["train/pixels_agent_visibles"] = int(pixels[indice])
+                    for fenetre, tableau in lissages.items():
+                        diagnostics.update({f"lissage_{fenetre}/{cle}": float(valeur)
+                                            for cle, valeur in zip(MESURES, tableau[indice], strict=True)})
+                    if t == len(mesures):
+                        diagnostics.update(bilan)
                 if duree is not None and t == len(mesures):
                     diagnostics["train/duree_s"] = duree
                     diagnostics["train/images_par_s"] = t / duree
                 run.log(diagnostics, step=t, commit=True)
-            position = max(position, len(mesures))
-            if position:
-                run.summary["images_traitees"] = position + 1
+            position = len(mesures)
+            run.summary["images_traitees"] = position + 1
 
         yield ajouter
 

@@ -24,7 +24,8 @@ def executer(args, appareil, entite, dossier):
     chemin_checkpoint = dossier / "checkpoint.pt"
     chemin_config = dossier / "execution.json"
     parametres = configuration(args.images, appareil, args.lags)
-    parametres.update(projet=args.projet, entite=entite, graphe_cuda=appareil == "cuda" and not args.sans_graphe)
+    parametres.update(projet=args.projet, entite=entite, graphe_cuda=appareil == "cuda" and not args.sans_graphe,
+                      intervalle_checkpoint=args.checkpoint_toutes)
     if appareil == "cpu":
         torch.set_num_threads(args.threads)
         parametres["threads_cpu"] = args.threads
@@ -41,28 +42,29 @@ def executer(args, appareil, entite, dossier):
         temporaire.replace(chemin_config)
 
     reprise = torch.load(chemin_checkpoint, weights_only=True, map_location="cpu") if chemin_checkpoint.exists() else None
-    duree_precedente = reprise["duree_cumulee_s"] if reprise else 0.0
+    video = generer_video(args.images, graine=parametres["graine_video"])
     with suivi_wandb(args.projet, dossier, parametres, entite=entite, identifiant=config["identifiant"],
-                    mode=mode) as journal:
-        if reprise:
-            print(f"Reprise à {reprise['prochain_instant']}/{args.images} images.", flush=True)
-            journal(reprise["mesures"].numpy(), duree_precedente)
-
-        def suivre(instant, mesures, duree):
-            temps = duree_precedente + duree
-            journal(mesures, temps)
+                    mode=mode, video=video) as journal:
+        def suivre(etat):
+            instant = etat["prochain_instant"]
+            mesures = etat["mesures"].numpy()
+            temps = etat["duree_cumulee_s"]
+            journal(mesures, temps, checkpoint=etat)
             print(f"{instant}/{args.images} images | ESS {mesures[-1, 2]:.2f}/20 | "
                   f"erreur {mesures[-1, 3]:.5f} | {temps:.1f} s", flush=True)
+
+        if reprise:
+            print(f"Reprise à {reprise['prochain_instant']}/{args.images} images.", flush=True)
+            suivre(reprise)
 
         if reprise and reprise["prochain_instant"] == args.images:
             resultat = reprise
         else:
-            video = generer_video(args.images, graine=parametres["graine_video"])
             torch.manual_seed(parametres["graine_filtre"])
             reseaux = construire_reseaux(appareil)
-            resultat = entrainer(reseaux, video, longueur_fenetre=args.lags, reprise=reprise, suivre=suivre,
+            resultat = entrainer(reseaux, video, longueur_fenetre=args.lags, reprise=reprise, apres_checkpoint=suivre,
                                  graphe_cuda=parametres["graphe_cuda"], checkpoint=chemin_checkpoint,
-                                 intervalle=args.checkpoint_toutes, intervalle_checkpoint=args.checkpoint_toutes)
+                                 intervalle_checkpoint=args.checkpoint_toutes)
 
         np.savetxt(dossier / "suivi.csv", resultat["mesures"].numpy(), delimiter=",",
                    header=",".join(MESURES), comments="")

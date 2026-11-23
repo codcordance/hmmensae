@@ -52,6 +52,8 @@ uv run --locked --project torch --group notebook python -m quentin_torch.run_lon
 
 L’entraînement part de poids neufs et utilise 40 lags. Il sauvegarde un point de reprise toutes les 1 000 images dans `results/quentin/long-100000-lag40/`. Relancez la même commande pour reprendre sur le même appareil et dans le même run W&B. Ajoutez `--appareil cuda` pour exiger CUDA.
 
+W&B affiche les courbes brutes et lissées sur 100 et 1 000 images, les quantiles d’ESS et l’erreur sur les pixels visibles selon que l’agent est visible ou entièrement occulté. Chaque sauvegarde ajoute une image avec l’observation, la reconstruction pondérée, son erreur et son incertitude, ainsi que les trois particules de poids maximal.
+
 ## Licence
 
 [MIT](LICENSE) pour le code du projet. Le lanceur récupère le code des auteurs à partir de sa révision d’origine.

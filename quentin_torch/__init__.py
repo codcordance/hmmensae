@@ -82,7 +82,7 @@ def sauvegarder(resultat, chemin):
 
 def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetre=40,
               graine=42, reprise=None, suivre=None, intervalle=250, graphe_cuda=True,
-              checkpoint=None, intervalle_checkpoint=1000):
+              checkpoint=None, intervalle_checkpoint=1000, apres_checkpoint=None):
     """Parcourir les images dans l’ordre, avec deux mises à jour Adam par image."""
     if min(intervalle, intervalle_checkpoint, N, L, longueur_fenetre) < 1:
         raise ValueError("Les tailles du filtre et l'intervalle de suivi doivent être positifs.")
@@ -196,6 +196,11 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
                     alea=alea.get_state(), mesures=valeurs.clone(), predictions=predictions.detach().cpu(),
                     duree_s=duree, duree_cumulee_s=duree_precedente + duree)
 
+    def enregistrer(resultat):
+        sauvegarder(resultat, checkpoint)
+        if apres_checkpoint is not None:
+            apres_checkpoint(resultat)
+
     graphe = None
     # Trois pas à taille fixe initialisent cuDNN sur le flux de capture.
     premier_pas_fixe = max(debut, longueur_fenetre)
@@ -238,13 +243,13 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
             if not torch.isfinite(valeurs).all():
                 raise RuntimeError(f"Perte ou poids non finis avant l'image {instant}.")
             if sauvegarde_periodique:
-                sauvegarder(etat_sauvegarde(instant, valeurs, predictions), checkpoint)
+                enregistrer(etat_sauvegarde(instant, valeurs, predictions))
             if publier and suivre is not None and (instant < fin or checkpoint is None):
                 suivre(instant, valeurs.numpy(), perf_counter() - chrono)
 
     resultat = etat_sauvegarde(fin, valeurs, predictions)
     if checkpoint is not None:
-        sauvegarder(resultat, checkpoint)
+        enregistrer(resultat)
         if suivre is not None:
             suivre(fin, valeurs.numpy(), resultat["duree_s"])
     return resultat

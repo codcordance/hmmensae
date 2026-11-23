@@ -52,6 +52,8 @@ uv run --locked --project torch --group notebook python -m quentin_torch.run_lon
 
 The run starts from fresh weights and uses 40 lags. It saves a checkpoint every 1,000 frames in `results/quentin/long-100000-lag40/`. Repeat the same command to resume on the same device and W&B run. Add `--appareil cuda` to require CUDA.
 
+W&B tracks raw curves, 100- and 1,000-frame rolling means, ESS quantiles and visible-pixel error both when the agent is visible and when it is fully occluded. Each checkpoint adds an image with the observation, the weighted reconstruction, its error and uncertainty, and the three highest-weight particles.
+
 ## License
 
 [MIT](LICENSE) for this project's code. The launcher fetches the authors' source from its pinned upstream revision.
