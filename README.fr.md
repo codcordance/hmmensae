@@ -54,6 +54,8 @@ L’entraînement part de poids neufs et utilise 40 lags. Il sauvegarde un point
 
 W&B affiche les courbes brutes et lissées sur 100 et 1 000 images, les quantiles d’ESS et l’erreur sur les pixels visibles selon que l’agent est visible ou entièrement occulté. Chaque sauvegarde ajoute une image avec l’observation, la reconstruction pondérée, son erreur et son incertitude, ainsi que les trois particules de poids maximal.
 
+Pour l’expérience haute résolution, ajoutez `--appareil cuda --resolution 1024 --compiler-score`. La vidéo est rendue par blocs, les convolutions utilisent BF16 et le score des pixels est ramené à la surface de référence de 32 × 32. Les poids sont conservés aux images 1 000, 10 000, 25 000, 50 000 et 100 000 lorsque le point de reprise tombe sur ces jalons.
+
 Sur RTX 5050 Laptop, cet essai a pris 6 min 30 s d’entraînement et 7 min 28 s jusqu’à la fin de la synchronisation. L’erreur visible mesure la reconstruction filtrée après observation de l’image courante. La génération autonome de la section 5.3 fait l’objet du protocole de validation présenté plus haut.
 
 ## Licence

@@ -22,7 +22,10 @@ def bilan_bloc(mesures, video, debut, particules, intervalle):
     bloc = mesures[debut_bloc:]
     ess = bloc[:, 2]
     erreurs = bloc[:, 3]
-    pixels_agent_visibles = (video[origine + 1:fin + 1] == 1).sum(axis=(1, 2, 3))
+    if isinstance(video, np.ndarray):
+        pixels_agent_visibles = (video[origine + 1:fin + 1] == 1).sum(axis=(1, 2, 3))
+    else:
+        pixels_agent_visibles = video.pixels_visibles(origine + 1, fin + 1)
     visible = pixels_agent_visibles[debut_bloc - origine:] > 0
     bilan = {
         "bloc/ess_p10": float(np.quantile(ess, 0.1)),
@@ -47,7 +50,7 @@ def diagnostic_visuel(image, checkpoint):
     erreur = np.ma.array(np.abs(image - moyenne), mask=image == 0.5)
     indices = np.argsort(-poids, kind="stable")[:3]
 
-    figure = Figure(figsize=(11, 5.5), dpi=100, layout="constrained")
+    figure = Figure(figsize=(11, 5.5), dpi=200 if image.shape[0] >= 512 else 100, layout="constrained")
     canvas = FigureCanvasAgg(figure)
     axes = figure.subplots(2, 4)
     figure.suptitle(f"Reconstruction filtrée · image {checkpoint['prochain_instant']:,}")

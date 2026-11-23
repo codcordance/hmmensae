@@ -45,13 +45,14 @@ def proposer(reseaux, h, encodage):
     return reseaux["proposition_mu"](a), reseaux["proposition_sigma"](a)
 
 
-def poids_proposes(reseaux, image, encodage, h, bruit):
+def poids_proposes(reseaux, image, encodage, h, bruit, score_observation=None):
     mu_q, sigma_q = proposer(reseaux, h, encodage)
     x = mu_q + sigma_q * bruit
     mu_p, sigma_p = parametres_transition(reseaux, h)
     entree = torch.cat((reseaux["transformation_latente"](x), h), dim=-1)
     logits = reseaux["decodeur"](entree)
-    log_poids = (score_pixels(image, logits) + log_densite_normale(x, mu_p, sigma_p)
+    score = score_pixels if score_observation is None else score_observation
+    log_poids = (score(image, logits) + log_densite_normale(x, mu_p, sigma_p)
                  - log_densite_normale(x, mu_q, sigma_q))
     return x, log_poids, logits
 
@@ -82,7 +83,8 @@ def sauvegarder(resultat, chemin):
 
 def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetre=40,
               graine=42, reprise=None, suivre=None, intervalle=250, graphe_cuda=True,
-              checkpoint=None, intervalle_checkpoint=1000, apres_checkpoint=None):
+              checkpoint=None, intervalle_checkpoint=1000, apres_checkpoint=None,
+              rendre_video=None, score_observation=None):
     """Parcourir les images dans l’ordre, avec deux mises à jour Adam par image."""
     if min(intervalle, intervalle_checkpoint, N, L, longueur_fenetre) < 1:
         raise ValueError("Les tailles du filtre et l'intervalle de suivi doivent être positifs.")
@@ -90,7 +92,8 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
     if not 2 <= fin <= len(images):
         raise ValueError("Le nombre d'images doit être compris entre 2 et la taille de la vidéo.")
     appareil = next(reseaux["encodeur"].parameters()).device
-    video = image_torch(images[:fin], appareil)
+    rendre_video = image_torch if rendre_video is None else rendre_video
+    video = rendre_video(images[:fin], appareil)
     empreinte = hashlib.sha256(np.ascontiguousarray(images).view(np.uint8)).hexdigest()
     alea = torch.Generator(device=appareil).manual_seed(graine)
     encodeur = reseaux["encodeur"].eval()
@@ -115,7 +118,7 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
         with torch.no_grad():
             h = torch.randn((N, taille_h), generator=alea, device=appareil)
             bruit = torch.randn((N, taille_x), generator=alea, device=appareil)
-            x, log_poids, _ = poids_proposes(reseaux, video[:1], encodeur(video[:1]), h, bruit)
+            x, log_poids, _ = poids_proposes(reseaux, video[:1], encodeur(video[:1]), h, bruit, score_observation)
         etat = (h, x[:, None, :], log_poids)
     else:
         if tuple(reprise["reglages"]) != reglages:
@@ -152,7 +155,7 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
         encodages = encodeur(fenetre)
         sequence_q = memoire(h, x, selection_q, encodages[:-1])
         bruit_q = torch.randn((L, taille_x), generator=alea, device=appareil)
-        _, scores_q, _ = poids_proposes(reseaux, image, encodages[-1:], sequence_q[:, -1], bruit_q)
+        _, scores_q, _ = poids_proposes(reseaux, image, encodages[-1:], sequence_q[:, -1], bruit_q, score_observation)
         perte_q = math.log(L) - scores_q.logsumexp(0)
 
         # 2. METTRE À JOUR LA PROPOSITION
@@ -167,7 +170,8 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
         # 4. CALCULER LA PERTE ET LES GRADIENTS DU MODÈLE
         sequence_p = memoire(h, x, selection_p, encodages[:-1])
         bruit_p = torch.randn((N, taille_x), generator=alea, device=appareil)
-        x_nouveaux, scores_p, logits = poids_proposes(reseaux, image, encodages[-1:], sequence_p[:, -1], bruit_p)
+        x_nouveaux, scores_p, logits = poids_proposes(reseaux, image, encodages[-1:], sequence_p[:, -1], bruit_p,
+                                                     score_observation)
         perte_p = math.log(N) - scores_p.logsumexp(0)
 
         # 5. PRÉPARER LE DÉPLACEMENT DE LA FENÊTRE

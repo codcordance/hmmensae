@@ -67,8 +67,9 @@ def suivi_wandb(projet, dossier, parametres, *, entite=None, identifiant=None, m
                 pixels, bilan = bilan_bloc(mesures, video, position, N, parametres["intervalle_checkpoint"])
                 lissages = {fenetre: lissage(mesures, position, fenetre) for fenetre in (100, 1000)}
                 if checkpoint is not None:
+                    image = video.image(len(mesures)) if hasattr(video, "image") else video[len(mesures), :, :, 0]
                     bilan["images/reconstruction"] = wandb.Image(
-                        diagnostic_visuel(video[len(mesures), :, :, 0], checkpoint),
+                        diagnostic_visuel(image, checkpoint),
                         caption=f"Reconstruction filtrée à l’image {len(mesures) + 1}",
                     )
             for t, valeurs in enumerate(mesures[position:], start=position + 1):

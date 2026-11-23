@@ -54,6 +54,8 @@ The run starts from fresh weights and uses 40 lags. It saves a checkpoint every 
 
 W&B tracks raw curves, 100- and 1,000-frame rolling means, ESS quantiles and visible-pixel error both when the agent is visible and when it is fully occluded. Each checkpoint adds an image with the observation, the weighted reconstruction, its error and uncertainty, and the three highest-weight particles.
 
+For the high-resolution experiment, add `--appareil cuda --resolution 1024 --compiler-score`. The launcher renders the video in blocks, runs the convolutions in BF16 and scales the pixel score to the 32 × 32 reference area. It keeps weights at frames 1,000, 10,000, 25,000, 50,000 and 100,000 when checkpoint intervals align with those milestones.
+
 On an RTX 5050 Laptop GPU, training took 6 min 30 s and synchronization finished 7 min 28 s after launch. Visible-pixel error measures filtered reconstruction after observing the current frame. The validation above covers the autonomous generation experiment in Section 5.3.
 
 ## License
