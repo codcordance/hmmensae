@@ -16,7 +16,7 @@ if [[ ! -x "$UV_PROJECT_ENVIRONMENT/bin/python" ]]; then
     exit 1
 fi
 
-lock_dir="$root/.gpu-locks"
+lock_dir="${OVSMC_GPU_LOCK_DIR:-$root/.gpu-locks}"
 mkdir -p -- "$lock_dir"
 exec 8>>"$lock_dir/torch-queue.lock"
 exec 9>>"$lock_dir/device.lock"

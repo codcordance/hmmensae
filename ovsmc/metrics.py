@@ -46,12 +46,18 @@ def detected_centers(truth, forecasts, *, threshold=0.5, minimum_area=3):
 
 def motion_scores(truth, forecasts, timeline, *, threshold=0.5, minimum_area=3, include_axes=False):
     centers, presence = detected_centers(truth, forecasts, threshold=threshold, minimum_area=minimum_area)
+    reference_presence = (truth == 1).sum(axis=(-2, -1)) >= minimum_area
+    return trajectory_scores(centers, presence, reference_presence, timeline, include_axes=include_axes)
+
+
+def trajectory_scores(centers, presence, reference_presence, timeline, *, include_axes=False):
+    """Score centroids already measured on a decoded pixel lattice."""
     speed = np.linalg.norm(np.diff(centers, axis=1), axis=-1) / np.diff(timeline)
     repeated_detections = presence[:, 1:] & presence[:, :-1]
     crossings, gap = occlusion_crossings(centers, presence, timeline)
     result = {
         "predicted_visible_presence": presence.mean(),
-        "true_visible_presence": ((truth == 1).sum(axis=(-2, -1)) >= minimum_area).mean(),
+        "true_visible_presence": reference_presence.mean(),
         "consecutive_visible_pairs": repeated_detections.sum(),
         "centroid_speed_px_per_frame": speed[repeated_detections].mean() if repeated_detections.any() else np.nan,
         "occlusion_crossings_per_sample": crossings,

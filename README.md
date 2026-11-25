@@ -28,6 +28,17 @@ Use Linux or WSL2 with an NVIDIA GPU, [uv](https://docs.astral.sh/uv/) and a C c
 
 Omit `--validate` to save the paper trajectories alone. Use `./run tensorflow-graph --steps 43` for a short check.
 
+## Native-resolution Torch runs
+
+```bash
+./run fp8 --resolution 2048 --score-grid 64 --frames 32768 --native-horizontal --validate --output results/native-2048
+./run fp8 --checkpoint results/native-2048/model.pt --native-horizontal --observed 64 --future 512 --cohort fresh40 --output results/native-2048-long
+```
+
+The simulator and decoder use a 2,048 × 2,048 pixel lattice. The model uses visible-pixel moments from that lattice. It scores each training image and feeds back its predictions on a 64 × 64 grid, with target brightness averaged over each cell. The native frames are evaluated directly from the spatial decoder's probability field. The scene keeps the fixed occluder and the fitted horizontal random walk from the 32 × 32 recipe. The recurrent model learns the vertical motion.
+
+The first command trains from scratch for three passes over 32,768 distinct frames and evaluates 460 separate clips with 61 observed and 87 autonomous frames per clip. The second command reuses the checkpoint and tests a longer horizon. See `training.json` for training time and `validation.csv` and `native-audit.json` for motion checks and counts of visible wall reversals.
+
 ## License
 
 [MIT](LICENSE) for this project's code. The launcher fetches the authors' source from its pinned upstream revision.

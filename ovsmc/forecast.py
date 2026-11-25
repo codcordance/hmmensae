@@ -10,17 +10,19 @@ from .metrics import MOTION_AXES, MOVEMENT, motion_scores
 
 
 @torch.no_grad()
-def generate(model, video, hidden_noise, latent_noise, diffusion, observed=60):
+def generate(model, video, hidden_noise, latent_noise, diffusion, observed=60, *, geometry=False, horizontal_resolution=32):
     hidden = hidden_noise.contiguous()
     samples, frames = latent_noise.shape[:2]
     horizontal_noise = latent_noise[..., model.latent_size:model.latent_size + 1]
     latent_noise = latent_noise[..., :model.latent_size]
     result = []
+    horizontal_scale = horizontal_resolution / 32
     latent = column = None
     for index in range(frames):
         position = None if latent is None else latent[:, :2]
         if index <= observed:
-            encoded = model.encode(model.frame_descriptors(video[index:index + 1]))
+            frame = video[index:index + 1]
+            encoded = model.encode(frame if geometry else model.frame_descriptors(frame))
             mean, scale = model.proposal(encoded, hidden, position_context=position)
         else:
             mean, scale = model.prior(hidden, position)
@@ -34,9 +36,18 @@ def generate(model, video, hidden_noise, latent_noise, diffusion, observed=60):
             column = 31 - (torch.remainder(proposed, 62) - 31).abs()
         if index <= observed:
             column = torch.lerp(column, 31 * encoded[:, 2:3].sigmoid(), 0.9 * encoded[:, :1])
-        adjusted = torch.cat((features[:, :1], (column.round() / 31).clamp(.001, .999).logit(),
+        if horizontal_resolution == 32:
+            rendered_column = column.round()
+        else:
+            pixel_column = ((column + .5) * horizontal_scale - .5).round()
+            rendered_column = (pixel_column + .5) / horizontal_scale - .5
+        adjusted = torch.cat((features[:, :1], (rendered_column / 31).clamp(.001, .999).logit(),
                               features[:, 2:]), dim=-1)
-        result.append(model.decode(adjusted, hidden))
+        if geometry:
+            center, radius = model.spatial_parameters(adjusted, hidden)
+            result.append(torch.cat((center, radius[:, None]), dim=-1))
+        else:
+            result.append(model.decode(adjusted, hidden))
 
         # Use the fitted horizontal walk for rendering. Feed the learned
         # decoder's probabilities back into the recurrent state.
@@ -50,25 +61,31 @@ def generate(model, video, hidden_noise, latent_noise, diffusion, observed=60):
 class Forecasts:
     """Capture one CUDA graph per clip length and replay it with new inputs."""
 
-    def __init__(self, model, diffusion):
+    def __init__(self, model, diffusion, *, geometry=False, horizontal_resolution=32, observed=61):
         self.model = model
         self.diffusion = diffusion
+        self.geometry = geometry
+        self.horizontal_resolution = horizontal_resolution
+        self.observed = observed
         self.device = next(model.parameters()).device
         self.graphs = {}
 
     def sample(self, video, hidden, latent):
-        inputs = (torch.as_tensor(video, device=self.device, dtype=self.model.dtype) * 0.5,
+        source = torch.as_tensor(video, device=self.device, dtype=self.model.dtype)
+        inputs = (source if self.geometry else source * 0.5,
                   torch.as_tensor(hidden, device=self.device, dtype=self.model.dtype)[:, :self.model.hidden_size],
                   torch.as_tensor(latent, device=self.device, dtype=self.model.dtype)[..., :self.model.latent_size + 1])
         frames = len(video)
         if frames not in self.graphs:
             buffers = tuple(value.clone() for value in inputs)
             frames_buffer, hidden_buffer, latent_buffer = buffers
-            generate(self.model, frames_buffer[:3], hidden_buffer, latent_buffer[:, :3], self.diffusion, observed=1)
+            generate(self.model, frames_buffer[:3], hidden_buffer, latent_buffer[:, :3], self.diffusion, observed=1,
+                     geometry=self.geometry, horizontal_resolution=self.horizontal_resolution)
             torch.cuda.synchronize(self.device)
             graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(graph):
-                prediction = generate(self.model, *buffers, self.diffusion)
+                prediction = generate(self.model, *buffers, self.diffusion, observed=self.observed - 1, geometry=self.geometry,
+                                      horizontal_resolution=self.horizontal_resolution)
             self.graphs[frames] = (graph, buffers, prediction)
         else:
             graph, buffers, prediction = self.graphs[frames]

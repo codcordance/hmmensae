@@ -63,7 +63,7 @@ def importance(model, hidden, latents, descriptors, observation, noise, compiled
     return sequence.reshape(STREAMS, PARTICLES, lag, -1), latent.reshape(STREAMS, PARTICLES, -1), weights.reshape(STREAMS, PARTICLES)
 
 
-def train(model, video, seed):
+def train(model, video, seed, *, descriptors=None, epochs=3):
     random = torch.Generator(device=video.device).manual_seed(seed)
     draws = dict(device=video.device, dtype=model.dtype, generator=random)
     parameters = tuple(model.parameters())
@@ -75,7 +75,7 @@ def train(model, video, seed):
 
     torch.cuda.synchronize(video.device)
     start = perf_counter()
-    with torch.no_grad():
+    if descriptors is None:
         descriptors = torch.cat([model.frame_descriptors(part.to(model.dtype) * 0.5)
                                  for part in video.flatten(0, 1).split(2048)])
         descriptors = descriptors.reshape(STREAMS, video.shape[1], -1)
@@ -101,7 +101,7 @@ def train(model, video, seed):
     trace = []
     average = graph = graph_particles = cursor = None
     values = torch.empty((last + 1, 2), device=video.device, dtype=model.dtype)
-    for epoch in range(3):
+    for epoch in range(epochs):
         with torch.no_grad():
             particles = initial_cloud(model, video[:, 0].to(model.dtype) * 0.5, descriptors[:, 0], draws)
         current = 1
@@ -147,11 +147,12 @@ def train(model, video, seed):
         if not values[1:].isfinite().all().item():
             raise RuntimeError(f"Nonfinite training diagnostics during epoch {epoch + 1}")
         trace.append(values[1:].mean(0).tolist())
-        print(f"{epoch + 1}/3 | {perf_counter() - start:.2f} s | ELBO and ESS {trace[-1]}", flush=True)
-        if epoch == 1:
+        print(f"{epoch + 1}/{epochs} | {perf_counter() - start:.2f} s | ELBO and ESS {trace[-1]}", flush=True)
+        if epoch == epochs - 2:
             average = tuple(value.detach().clone() for value in parameters)
-    with torch.no_grad():
-        torch._foreach_lerp_(average, parameters, 0.5)
-        torch._foreach_copy_(parameters, average)
+    if average is not None:
+        with torch.no_grad():
+            torch._foreach_lerp_(average, parameters, 0.5)
+            torch._foreach_copy_(parameters, average)
     torch.cuda.synchronize(video.device)
     return trace, perf_counter() - start

@@ -11,12 +11,11 @@ DATA = ROOT / "data"
 PAPER_DRAWS = DATA / "paper_draws.npz"
 
 
-def moving_agent(frames: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
-    """Return frames with values 0, 1, 2 and their corresponding latent positions."""
+def agent_positions(frames: int, seed: int) -> np.ndarray:
+    """Simulate the trajectory used to construct the input video."""
     if frames < 1:
         raise ValueError("At least one frame is required")
     random = np.random.RandomState(seed)
-    video = np.zeros((frames, 32, 32), dtype=np.uint8)
     positions = np.empty((frames, 2), dtype=np.float64)
     positions[0] = (random.uniform(high=1.0), 5.0)
     direction = -1
@@ -34,6 +33,13 @@ def moving_agent(frames: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
             y = -y
             direction *= -1
         positions[index] = (x, y)
+    return positions
+
+
+def moving_agent(frames: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return frames with values 0, 1, 2 and their corresponding latent positions."""
+    positions = agent_positions(frames, seed)
+    video = np.zeros((frames, 32, 32), dtype=np.uint8)
     columns = np.rint(positions[:, 0] * 31).astype(int)
     rows = 31 - np.rint(positions[:, 1] / 5 * 31).astype(int)
     for image, row, column in zip(video, rows, columns, strict=True):
@@ -66,6 +72,11 @@ def fit_horizontal_diffusion(video):
     mass = columns.sum(axis=-1)
     centers = (columns @ np.arange(32)) / np.maximum(mass, 1)
     visible = (mass >= 20) & (centers >= 3) & (centers <= 28)
+    return fit_horizontal_centers(centers, visible)
+
+
+def fit_horizontal_centers(centers, visible):
+    """Fit the same diffusion to observed pixel centroids."""
     lags, mean_squares = [], []
     for lag in range(2, 7):
         present = visible[:, :-lag] & visible[:, lag:]
@@ -90,13 +101,17 @@ VALIDATION_COHORTS = ("eval20", "confirm", "blind40", "fresh40", "phase40",
                       "phase100", "phase_confirmation100", "holdout")
 
 
-def load_clips(cohort):
+def clip_specs(cohort):
     with (DATA / "clips.csv").open(newline="") as stream:
         for row in csv.DictReader(stream):
             if row["cohort"] == cohort:
-                seed, offset, length = (int(row[key]) for key in ("seed", "offset", "frames"))
-                frames, _ = moving_agent(offset + length, seed)
-                yield frames[offset:]
+                yield tuple(int(row[key]) for key in ("seed", "offset", "frames"))
+
+
+def load_clips(cohort):
+    for seed, offset, length in clip_specs(cohort):
+        frames, _ = moving_agent(offset + length, seed)
+        yield frames[offset:]
 
 
 def prepare_tensorflow_data():

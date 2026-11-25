@@ -13,7 +13,7 @@ class MovingAgent(nn.Module):
     latent_size = 32
     dtype = torch.float32
 
-    def __init__(self, precision):
+    def __init__(self, precision, grid_size=32):
         super().__init__()
         self.precision = precision
         self.hidden_size = 24 if precision == "bf16" else 32
@@ -24,16 +24,19 @@ class MovingAgent(nn.Module):
         self.encoder = nn.Sequential(image_linear(6, 64), nn.LeakyReLU(0.2), image_linear(64, 29))
         self.decoder = nn.Sequential(image_linear(latent + width, 64), nn.LeakyReLU(0.2), image_linear(64, 1))
 
-        axis = torch.arange(32, dtype=self.dtype)
+        self.pixel_area = (32 / grid_size) ** 2
+        axis = torch.arange(grid_size, dtype=self.dtype)
         rows, columns = torch.meshgrid(axis, axis, indexing="ij")
-        coordinates = torch.stack((rows, columns))
-        occluder = (rows >= 8) & (rows < 24) & (columns >= 1) & (columns < 31)
+        factor = grid_size // 32
+        coordinates = (torch.stack((rows, columns)) + .5) * (32 / grid_size) - .5
+        occluder = ((rows >= 8 * factor) & (rows < 24 * factor)
+                    & (columns >= factor) & (columns < 31 * factor))
         visible = (~occluder).flatten().nonzero().squeeze(1)
         self.register_buffer("raster_coordinates", coordinates, persistent=False)
         self.register_buffer("raster_occluder", occluder, persistent=False)
         self.register_buffer("visible_indices", visible, persistent=False)
         self.register_buffer("visible_coordinates", coordinates.flatten(1).index_select(1, visible), persistent=False)
-        self.occluder_log_probability = -int(occluder.sum()) * math.log(2)
+        self.occluder_log_probability = -480 * math.log(2)
 
         self.latent_encoder = latent_linear(latent, latent - 2)
         self.prior_shared = latent_linear(width, width)
@@ -54,9 +57,11 @@ class MovingAgent(nn.Module):
         mass = visible.sum(dim=(-2, -1))[:, None]
         coordinates = self.raster_coordinates / 31
         pixels = visible[:, None]
-        center = (pixels * coordinates).sum(dim=(-2, -1)) / mass.clamp_min(1)
+        pixel_count = mass.clamp_min(1) if self.pixel_area == 1 else mass.clamp_min(1 / self.pixel_area)
+        center = (pixels * coordinates).sum(dim=(-2, -1)) / pixel_count
         deviation = coordinates - center[:, :, None, None]
-        variance = (pixels * deviation.square()).sum(dim=(-2, -1)) / mass.clamp_min(1)
+        variance = (pixels * deviation.square()).sum(dim=(-2, -1)) / pixel_count
+        mass = mass * self.pixel_area
         confidence = (mass / 6).clamp(0, 1)
         return torch.cat((confidence, center.clamp(0.015, 0.985).logit(), mass / 21, variance), dim=-1)
 
@@ -69,12 +74,16 @@ class MovingAgent(nn.Module):
         features = self.latent_encoder(latents).relu()
         return torch.cat((latents[..., :2], features), dim=-1)
 
-    def decoder_logits(self, features, hidden, *, visible_only=False):
+    def spatial_parameters(self, features, hidden):
         inputs = torch.cat((features, hidden), dim=-1)
         with torch.autocast(inputs.device.type, dtype=torch.bfloat16, enabled=self.precision == "bf16"):
             output = self.decoder(inputs).to(self.dtype)
         position = features[:, :2].sigmoid() * 31
         radius = 1 + 3 * output[:, -1].sigmoid()
+        return position, radius
+
+    def decoder_logits(self, features, hidden, *, visible_only=False):
+        position, radius = self.spatial_parameters(features, hidden)
         if visible_only:
             distance = ((self.visible_coordinates - position[:, :, None]).square().sum(dim=1) + 0.01).sqrt()
             return 2.5 * (radius[:, None] - distance)
@@ -119,8 +128,8 @@ class MovingAgent(nn.Module):
     def log_weights(self, latent, hidden, observation, mean, scale, position_context=None):
         prior_mean, prior_scale = self.prior(hidden, position_context)
         logits = self.decoder_logits(self.latent_features(latent), hidden, visible_only=True)
-        observed = observation.flatten(-2).index_select(-1, self.visible_indices)
-        emission = (observed * logits - F.softplus(logits)).sum(-1) + self.occluder_log_probability
+        observed = observation if observation.ndim == 2 else observation.flatten(-2).index_select(-1, self.visible_indices)
+        emission = (observed * logits - F.softplus(logits)).sum(-1) * self.pixel_area + self.occluder_log_probability
         return gaussian(latent, prior_mean, prior_scale) + emission - gaussian(latent, mean, scale)
 
 

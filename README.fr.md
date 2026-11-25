@@ -28,6 +28,17 @@ Utilisez Linux ou WSL2 avec un GPU NVIDIA, [uv](https://docs.astral.sh/uv/) et u
 
 L’option `--validate` ajoute les contrôles sur les 460 clips. La commande `./run tensorflow-graph --steps 43` vérifie le lancement TensorFlow.
 
+## Torch à résolution native
+
+```bash
+./run fp8 --resolution 2048 --score-grid 64 --frames 32768 --native-horizontal --validate --output results/native-2048
+./run fp8 --checkpoint results/native-2048/model.pt --native-horizontal --observed 64 --future 512 --cohort fresh40 --output results/native-2048-long
+```
+
+Le simulateur et le décodeur utilisent une grille de 2 048 × 2 048 pixels. Le modèle calcule les moments des pixels visibles sur cette grille. Il évalue le score d’entraînement et réinjecte ses prédictions sur une grille de 64 × 64, avec la luminosité moyenne de chaque cellule comme cible. Les images natives sont calculées directement à partir des probabilités du décodeur spatial. La scène conserve l’occulteur fixe et la marche aléatoire horizontale ajustée sur les données. Le réseau récurrent apprend le mouvement vertical.
+
+La première commande entraîne le modèle à partir de poids neufs sur 32 768 images distinctes, parcourues trois fois. Elle évalue ensuite 460 clips indépendants de l’entraînement, avec 61 images de conditionnement et 87 images générées. La seconde commande reprend les poids pour un test de plus longue durée. Le temps d’entraînement figure dans `training.json`. Les contrôles de mouvement et les comptages de rebonds figurent dans `validation.csv` et `native-audit.json`.
+
 ## Licence
 
 [MIT](LICENSE) pour le code du projet. Le lanceur récupère le code des auteurs à partir de sa révision d’origine.
