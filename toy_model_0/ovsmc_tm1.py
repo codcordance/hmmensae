@@ -1,9 +1,9 @@
 """OVSMC (Algorithme 2 de l'article), en fonctions.
 Pour chaque observation y_{t+1} :
   1) phase lambda : L particules, un pas de gradient sur le réseau (proposal)
-  2) phase theta  : N particules, un pas de gradient sur theta (éq. (6) de l'article)
+  2) phase theta  : N particules, un pas de gradient sur theta 
      puis on garde ces N particules.
-Aucune trajectoire n'est stockée : l'état est juste (u^i, log w^i), i = 1..N.
+Aucune trajectoire n'est stockée, l'état est juste (u^i, log w^i), i = 1..N.
 """
 import math
 import torch
