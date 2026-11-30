@@ -1,15 +1,15 @@
 """Données du modèle jouet : un point sur [0,1] qui rebondit aux bornes et traverse un tunnel.
 
 Au lieu de suivre la position et la direction, on suit une variable
-latente u qui avance toujours dans le même sens (que l'on peut voire comme marche aléatoire avec dérive v), et la
+latente u qui avance toujours dans le même sens (comme une marche aléatoire avec une dérive v), et la
 position réelle est définie comme :
     p = intervalize(u) = 1 - |(u mod 2) - 1|
-  u dans [0,1] -> le point va vers la droite (p = u)
-  u dans [1,2] -> le point revient vers la gauche (p = 2 - u)
+  si u est dans [0,1] -> le point va vers la droite (p = u)
+  si u est dans [1,2] -> le point revient vers la gauche (p = 2 - u)
 Le rebond est donc automatique et la direction est implicite dans u.
 
-Modèle :  u_{t+1} = u_t + v + sig_u * eps          (v = vitesse)
-          y_t     = intervalize(u_t) + sig_y * eta          si le point est hors du tunnel
+Modèle :  u_{t+1} = u_t + v + sig_u * eps          (v = vitesse et epsilon~N(0,1))
+          y_t     = intervalize(u_t) + sig_y * eta   si le point est hors du tunnel (eta~(0,1))
           y_t     = (rien, masque = 0)              si le point est dans le tunnel
 """
 import numpy as np

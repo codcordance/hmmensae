@@ -1,4 +1,4 @@
-"""Apprentissage en ligne où on passe UNE fois sur les T données (theta ET lambda appris)."""
+"""Apprentissage en ligne où on passe une fois sur les T données (theta ET lambda appris)."""
 import argparse
 import numpy as np
 import torch
