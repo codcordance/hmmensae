@@ -1,0 +1,27 @@
+{
+  "resolution": 2048,
+  "score_grid": 64,
+  "training_frames": 262144,
+  "epochs": 3,
+  "precision": "fp8",
+  "seed": 10002,
+  "horizontal_diffusion": 0.587539,
+  "input_seconds": 3.381403940002201,
+  "training_seconds": 16.684478401002707,
+  "seconds_to_checkpoint": 21.29346963200078,
+  "peak_allocated_bytes": 1673750528,
+  "trace": [
+    [
+      -339.65899658203125,
+      0.5053025484085083
+    ],
+    [
+      -339.20013427734375,
+      0.5639585852622986
+    ],
+    [
+      -339.0803527832031,
+      0.5866896510124207
+    ]
+  ]
+}

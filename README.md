@@ -31,13 +31,25 @@ Omit `--validate` to save the paper trajectories alone. Use `./run tensorflow-gr
 ## Native-resolution Torch runs
 
 ```bash
-./run fp8 --resolution 2048 --score-grid 64 --frames 32768 --native-horizontal --validate --output results/native-2048
-./run fp8 --checkpoint results/native-2048/model.pt --native-horizontal --observed 64 --future 512 --cohort fresh40 --output results/native-2048-long
+./run fp8 --resolution 2048 --score-grid 64 --frames 262144 --seed 10002 \
+  --native-horizontal --validate --output results/native-2048
+./run fp8 --checkpoint results/native-2048/model.pt --native-horizontal \
+  --observed 64 --future 512 --cohort fresh40 --cohort phase40 --output results/native-2048-long
 ```
 
 The simulator and decoder use a 2,048 × 2,048 pixel lattice. The model uses visible-pixel moments from that lattice. It scores each training image and feeds back its predictions on a 64 × 64 grid, with target brightness averaged over each cell. The native frames are evaluated directly from the spatial decoder's probability field. The scene keeps the fixed occluder and the fitted horizontal random walk from the 32 × 32 recipe. The recurrent model learns the vertical motion.
 
-The first command trains from scratch for three passes over 32,768 distinct frames and evaluates 460 separate clips with 61 observed and 87 autonomous frames per clip. The second command reuses the checkpoint and tests a longer horizon. See `training.json` for training time and `validation.csv` and `native-audit.json` for motion checks and counts of visible wall reversals.
+The first command trains from scratch for three passes over 262,144 distinct frames with 12 lags and evaluates 460 separate clips with 61 observed and 87 autonomous frames per clip. This configuration took 16.68 s to train on an RTX 5050 Laptop GPU. It passed 24 of 24 motion checks, with visible reversals at both walls in 2,264 of 2,300 forecasts.
+
+The second command advances the same checkpoint for 512 steps after 64 observations. All 400 forecasts show visible reversals at both walls. Four of six motion checks pass at this horizon. The two intervals for occluder crossing counts extend beyond the preset margin. See `training.json` for training time and `validation.csv` and `native-audit.json` for the evaluation. [W&B run](https://forge.coreweave.com/wandb/hmmensae/hmmensae/runs/fp8native2048-262144-s10002) · [Video with synchronized height](https://api.forge.coreweave.com/files/hmmensae/images/projects/45572521/learning-to-bounce-fp8-2048-262144-512-with-height.mp4)
+
+With FFmpeg installed, render the saved example alongside the simulator and a synchronized height plot. [Recorded validation data](data/native_validation/)
+
+```bash
+uv run --locked --project torch --with pillow python -m ovsmc.render_native \
+  results/native-2048-long/holdout-example.npz results/native-2048-long/forecast.mp4 \
+  --training-frames 262144
+```
 
 ## License
 
