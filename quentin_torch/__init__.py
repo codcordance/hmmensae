@@ -84,7 +84,8 @@ def sauvegarder(resultat, chemin):
 def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetre=40,
               graine=42, reprise=None, suivre=None, intervalle=250, graphe_cuda=True,
               checkpoint=None, intervalle_checkpoint=1000, apres_checkpoint=None,
-              rendre_video=None, score_observation=None):
+              rendre_video=None, score_observation=None, erreur_observation=None, rendre_predictions=None,
+              rendre_image=None, taux_adam=1e-4, taux_premiere_convolution=None):
     """Parcourir les images dans l’ordre, avec deux mises à jour Adam par image."""
     if min(intervalle, intervalle_checkpoint, N, L, longueur_fenetre) < 1:
         raise ValueError("Les tailles du filtre et l'intervalle de suivi doivent être positifs.")
@@ -109,8 +110,14 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
         for groupe in (noms_proposition, noms_modele)
     )
     cuda = appareil.type == "cuda"
-    optim_q, optim_p = (torch.optim.Adam(groupe, lr=1e-4, eps=1e-7, fused=cuda, capturable=cuda)
-                        for groupe in (params_q, params_p))
+    groupes_q = params_q
+    if taux_premiere_convolution is not None:
+        premier = encodeur.bloc[1].weight
+        groupes_q = [dict(params=[p for p in params_q if p is not premier]),
+                     dict(params=[premier], lr=taux_premiere_convolution)]
+    options_adam = dict(lr=taux_adam, eps=1e-7, fused=cuda, capturable=cuda)
+    optim_q = torch.optim.Adam(groupes_q, **options_adam)
+    optim_p = torch.optim.Adam(params_p, **options_adam)
     reglages = (N, L, longueur_fenetre, empreinte, appareil.type)
     mesures = torch.empty((fin - 1, 4), device=appareil)
     if reprise is None:
@@ -118,7 +125,9 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
         with torch.no_grad():
             h = torch.randn((N, taille_h), generator=alea, device=appareil)
             bruit = torch.randn((N, taille_x), generator=alea, device=appareil)
-            x, log_poids, _ = poids_proposes(reseaux, video[:1], encodeur(video[:1]), h, bruit, score_observation)
+            premiere = video[:1]
+            image = premiere if rendre_image is None else rendre_image(premiere)
+            x, log_poids, _ = poids_proposes(reseaux, image, encodeur(premiere), h, bruit, score_observation)
         etat = (h, x[:, None, :], log_poids)
     else:
         if tuple(reprise["reglages"]) != reglages:
@@ -148,7 +157,7 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
 
     def une_image(etat, fenetre, pleine):
         h, x, log_poids = etat
-        image = fenetre[-1:]
+        image = fenetre[-1:] if rendre_image is None else rendre_image(fenetre[-1:])
 
         # 1. SÉLECTIONNER L ANCÊTRES POUR LA PROPOSITION
         selection_q = ancetres(log_poids, L, alea)
@@ -185,10 +194,14 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
             x_suivant = torch.cat((x[selection_p], x_nouveaux[:, None]), dim=1)[:, -longueur_fenetre:]
             poids = scores_p.softmax(0)
             ess = poids.square().sum().reciprocal()
-            predictions = logits.sigmoid()
-            moyenne = (poids[:, None, None, None] * predictions).sum(0)
-            visible = image[0] != 0.5
-            erreur = ((moyenne - image[0]).square() * visible).sum() / visible.sum()
+            if erreur_observation is None:
+                predictions = logits.sigmoid()
+                moyenne = (poids[:, None, None, None] * predictions).sum(0)
+                visible = image[0] != 0.5
+                erreur = ((moyenne - image[0]).square() * visible).sum() / visible.sum()
+            else:
+                erreur = erreur_observation(image, logits, poids)
+                predictions = logits.detach()
             suivi = torch.stack((perte_q, perte_p, ess, erreur))
         return (bord_suivant, x_suivant, scores_p.detach()), suivi, predictions
 
@@ -197,6 +210,8 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
 
     def etat_sauvegarde(instant, valeurs, predictions):
         duree = perf_counter() - chrono
+        if rendre_predictions is not None:
+            predictions = rendre_predictions(predictions)
         return dict(reglages=reglages, prochain_instant=instant, reseaux=copier_reseaux(reseaux),
                     etat=tuple(valeur.detach().cpu() for valeur in etat),
                     optimiseur_proposition=optim_q.state_dict(), optimiseur_modele=optim_p.state_dict(),
@@ -221,7 +236,8 @@ def entrainer(reseaux, images, *, nombre_images=None, N=20, L=5, longueur_fenetr
         fenetre = video[max(0, t - longueur_fenetre):t + 1]
         if capturer and t == pas_capture:
             etat_fixe = tuple(valeur.contiguous().clone() for valeur in etat)
-            fenetre_fixe = fenetre.clone(memory_format=torch.channels_last)
+            format_fenetre = torch.channels_last if fenetre.ndim == 4 else torch.preserve_format
+            fenetre_fixe = fenetre.clone(memory_format=format_fenetre)
             graphe = torch.cuda.CUDAGraph()
             graphe.register_generator_state(alea)
             with torch.cuda.graph(graphe, stream=flux_capture):

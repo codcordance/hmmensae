@@ -13,6 +13,24 @@ from urllib.parse import urlsplit
 MESURES = ("perte_proposition", "perte_modele", "ess", "erreur_visible")
 PROJET = "hmmensae"
 
+GROUPES_EN = {"lissage_100": "rolling_100", "lissage_1000": "rolling_1000", "bloc": "window", "images": "media"}
+MESURES_EN = {
+    "image": "frame", "perte_proposition": "proposal_loss", "perte_modele": "model_loss", "ess": "ess",
+    "erreur_visible": "visible_pixel_mse", "lags_effectifs": "effective_lags", "ess_relatif": "relative_ess",
+    "pixels_agent_visibles": "visible_agent_pixels", "duree_s": "elapsed_seconds", "images_par_s": "frames_per_second",
+    "ess_mediane": "ess_median", "fraction_ess_sous_demi_N": "fraction_ess_below_half", "erreur_visible_p90": "visible_mse_p90",
+    "fraction_agent_visible": "fraction_agent_visible", "erreur_agent_visible": "mse_agent_visible",
+    "erreur_agent_occulte": "mse_agent_occluded",
+}
+
+
+def anglais_metriques(mesures):
+    anglais = {}
+    for cle, valeur in mesures.items():
+        groupe, nom = cle.split("/", 1)
+        anglais[f"{GROUPES_EN.get(groupe, groupe)}/{MESURES_EN.get(nom, nom)}"] = valeur
+    return anglais
+
 
 def configuration(images, appareil, lags, N=20, L=5):
     return dict(framework="pytorch", precision="float32", appareil=appareil, images=images,
@@ -34,7 +52,7 @@ def mode_wandb(base_url):
 
 
 @contextmanager
-def suivi_wandb(projet, dossier, parametres, *, entite=None, identifiant=None, mode=None, video=None):
+def suivi_wandb(projet, dossier, parametres, *, entite=None, identifiant=None, mode=None, video=None, anglais=False):
     if not projet:
         yield lambda mesures, duree=None, checkpoint=None: None
         return
@@ -47,16 +65,34 @@ def suivi_wandb(projet, dossier, parametres, *, entite=None, identifiant=None, m
     lags = parametres["longueur_fenetre"]
     N = parametres["particules_modele"]
     nom = f"torch-lag{lags}-{parametres['appareil']}-{dossier.name}"
+    if anglais:
+        nom = f"OVSMC · {parametres['images']:,} frames · {parametres['resolution']} px · {lags} lags"
+        config = dict(framework="PyTorch", device=parametres["appareil"], training_frames=parametres["images"],
+                      resolution=parametres["resolution"], history_lags=lags, model_particles=N,
+                      proposal_particles=parametres["particules_proposition"], latent_size=parametres["latent"],
+                      gru_size=parametres["gru"], optimizer="fused Adam", learning_rate=parametres["taux_adam"],
+                      initialization=("32-pixel checkpoint" if "poids_initiaux_32_sha256" in parametres else "fresh weights"),
+                      simulation_seed=parametres["graine_video"],
+                      filter_seed=parametres["graine_filtre"], cuda_graph=parametres["graphe_cuda"],
+                      precision="BF16 convolutions, FP32 particle filter and pixel score",
+                      renderer=parametres.get("agent", "Original agent"),
+                      first_convolution_learning_rate=parametres.get("taux_premiere_convolution", parametres["taux_adam"]),
+                      foreground_weight=parametres.get("poids_disque", 1),
+                      compiled_pixel_score=parametres["compiler_score"], checkpoint_interval=parametres["intervalle_checkpoint"])
+    else:
+        config = parametres
     with wandb.init(project=projet, entity=entite, id=identifiant, dir=str(dossier), name=nom,
-                    config=parametres, settings=settings, mode=mode,
+                    config=config, settings=settings, mode=mode,
                     resume="allow" if identifiant and mode == "online" else None) as run:
-        run.define_metric("train/image")
-        run.define_metric("train/*", step_metric="train/image")
+        etape = "train/frame" if anglais else "train/image"
+        run.define_metric(etape)
+        run.define_metric("train/*", step_metric=etape)
         if video is not None:
             from .diagnostics import bilan_bloc, diagnostic_visuel, lissage
 
             for groupe in ("lissage_100", "lissage_1000", "bloc", "images"):
-                run.define_metric(f"{groupe}/*", step_metric="train/image")
+                groupe = GROUPES_EN[groupe] if anglais else groupe
+                run.define_metric(f"{groupe}/*", step_metric=etape)
         position = max(0, run.step - 1)
 
         def ajouter(mesures, duree=None, checkpoint=None):
@@ -68,10 +104,13 @@ def suivi_wandb(projet, dossier, parametres, *, entite=None, identifiant=None, m
                 lissages = {fenetre: lissage(mesures, position, fenetre) for fenetre in (100, 1000)}
                 if checkpoint is not None:
                     image = video.image(len(mesures)) if hasattr(video, "image") else video[len(mesures), :, :, 0]
-                    bilan["images/reconstruction"] = wandb.Image(
-                        diagnostic_visuel(image, checkpoint),
-                        caption=f"Reconstruction filtrée à l’image {len(mesures) + 1}",
-                    )
+                    cote = checkpoint["predictions"].shape[-1]
+                    if cote != image.shape[0]:
+                        pas = image.shape[0] // cote
+                        image = image.reshape(cote, pas, cote, pas).mean(axis=(1, 3))
+                    legende = "Filtered reconstruction at frame" if anglais else "Reconstruction filtrée à l’image"
+                    bilan["images/reconstruction"] = wandb.Image(diagnostic_visuel(image, checkpoint, anglais=anglais),
+                                                                  caption=f"{legende} {len(mesures) + 1}")
             for t, valeurs in enumerate(mesures[position:], start=position + 1):
                 diagnostics = {f"train/{cle}": float(valeur) for cle, valeur in zip(MESURES, valeurs, strict=True)}
                 diagnostics.update({
@@ -90,9 +129,9 @@ def suivi_wandb(projet, dossier, parametres, *, entite=None, identifiant=None, m
                 if duree is not None and t == len(mesures):
                     diagnostics["train/duree_s"] = duree
                     diagnostics["train/images_par_s"] = t / duree
-                run.log(diagnostics, step=t, commit=True)
+                run.log(anglais_metriques(diagnostics) if anglais else diagnostics, step=t, commit=True)
             position = len(mesures)
-            run.summary["images_traitees"] = position + 1
+            run.summary["processed_frames" if anglais else "images_traitees"] = position + 1
 
         yield ajouter
 
