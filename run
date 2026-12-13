@@ -4,18 +4,6 @@ set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 cd -- "$root"
 
-usage() {
-    cat <<'HELP'
-Usage
-  ./run bf16 [--validate] [--output DIR] [--checkpoint FILE]
-  ./run fp8 [--validate] [--output DIR] [--checkpoint FILE]
-  ./run tensorflow-original [OUTPUT.npz]
-  ./run tensorflow-graph [--steps N] [additional TensorFlow options]
-
-uv installs each locked environment on first use. Outputs go to results/reproduction/.
-HELP
-}
-
 setup_tensorflow() {
     local upstream="$root/tensorflow/upstream"
     local revision=0ff85a7869a18a2970688ff11bbb7bf4a06f585e
@@ -28,47 +16,65 @@ setup_tensorflow() {
         printf 'Restore the pinned upstream checkout at %s (%s).\n' "$upstream" "$revision" >&2
         return 1
     fi
+    uv sync --locked --project tensorflow
+}
+
+setup_cuda() {
     # TensorFlow 2.11 uses the CUDA 11 libraries and the assembler shipped with Triton.
     uv sync --locked --project torch
-    uv sync --locked --project tensorflow
     uv pip install --target "$root/tensorflow/.cuda11" --no-deps -r tensorflow/cuda11-requirements.txt
 }
 
-case "${1:---help}" in
-    bf16|fp8)
+initialize() {
+    local initial="results/initial-$1.npz"
+    if [[ ! -s "$initial" ]]; then
+        uv run --locked --project tensorflow python tensorflow/section53_reference.py "$initial" --seed "$1"
+    fi
+}
+
+command="${1:-help}"
+if (( $# )); then shift; fi
+case "$command" in
+    toy|gif)
+        module=toy
+        if [[ "$command" == gif ]]; then module=ovsmc.compare; fi
+        exec uv run --locked --project torch python -m "$module" "$@"
+        ;;
+    torch)
+        if [[ ! -s results/initial-2.npz && " $* " != *" --checkpoint "* ]]; then
+            setup_tensorflow
+            initialize 2
+        fi
+        if [[ " $* " == *" --cpu "* || " $* " == *" --help "* ]]; then
+            exec uv run --locked --project torch python -m ovsmc "$@"
+        fi
         uv sync --locked --project torch
-        exec "$root/gpu-run" torch env PYTHONPATH="$root" TORCHINDUCTOR_COMPILE_THREADS=1 python -m ovsmc "$@"
+        exec "$root/gpu-run" torch env PYTHONPATH="$root" python -m ovsmc "$@"
         ;;
     tensorflow-original)
-        shift
         setup_tensorflow
-        if (( $# > 1 )); then
-            usage >&2
-            exit 2
-        fi
-        output="${1:-results/reproduction/tensorflow-original.npz}"
-        [[ "$output" = /* ]] || output="$root/$output"
-        exec "$root/tensorflow/run-gpu" python capture_original_moving_agent.py "$output"
+        setup_cuda
+        exec "$root/tensorflow/run-gpu" python capture_original_moving_agent.py "$root/results/original.npz"
         ;;
-    tensorflow-graph)
-        shift
+    tensorflow)
         setup_tensorflow
-        output="$root/results/reproduction"
+        initialize 0
         uv run --locked --project tensorflow python -m ovsmc.data
-        if [[ ! -f "$output/keras-initial.npz" ]]; then
-            uv run --locked --project tensorflow python tensorflow/section53_reference.py \
-                "$output/keras-initial.npz"
+        runner=("$root/tensorflow/run-gpu" python)
+        output="$root/results/tensorflow.npz"
+        if [[ " $* " == *" --cpu "* ]]; then
+            runner=(uv run --locked --project tensorflow python)
+            output="$root/results/cpu/tensorflow.npz"
+        else
+            setup_cuda
         fi
-        exec "$root/tensorflow/run-gpu" python run_moving_agent_graph.py \
-            "$output/tensorflow-graph.npz" --initial "$output/keras-initial.npz" \
+        exec "${runner[@]}" "$root/tensorflow/run_moving_agent_graph.py" \
+            "$output" --initial "$root/results/initial-0.npz" \
             --stabilize-endpoints --evaluate "$root/results/eval_seed_100.npz" \
             --evaluation-draws "$root/data/paper_draws.npz" "$@"
         ;;
-    --help|-h)
-        usage
-        ;;
     *)
-        usage >&2
-        exit 2
+        echo "Usage: ./run {toy|torch|tensorflow|tensorflow-original|gif} [options]"
+        [[ "$command" == help || "$command" == --help ]]
         ;;
 esac

@@ -1,67 +1,95 @@
-"""Run either Torch recipe or validate its checkpoint."""
+"""Train the 32 × 32 VRNN and generate five conditional trajectories."""
 
 import argparse
 from pathlib import Path
-from time import perf_counter
+
+import numpy as np
 
 import torch
 
-from .data import ROOT, VALIDATION_COHORTS, fit_horizontal_diffusion, moving_agent
-from .forecast import Forecasts, write_results
-from .model import MovingAgent
-from .training import STREAMS, train
+from .data import PAPER_DRAWS, ROOT, forecast_draws, moving_agent
+from .filter import entrainer, load_checkpoint, parametres_transition, proposer
+from .keras import import_weights
+from .reseaux import construire_reseaux
 
 
-def main(argv=None):
+@torch.inference_mode()
+def generate(nets, prefix_TYX, hidden_SH, noise_STD):
+    """S samples, T time steps, H memory, D latent units, Y/X pixels.
+
+    Only the observed prefix enters the encoder directly. After the cutoff the
+    transition samples a latent and the GRU receives the decoded probabilities.
+    """
+    for net in nets.values():
+        net.eval()
+    codes_TE = nets["encodeur"](prefix_TYX[:, None])
+    frames = []
+    for t, noise_SD in enumerate(noise_STD.unbind(1)):
+        if t < len(prefix_TYX):
+            code_SE = codes_TE[t : t + 1].expand(len(hidden_SH), -1)
+            mean_SD, scale_SD = proposer(nets, hidden_SH, code_SE)
+        else:
+            mean_SD, scale_SD = parametres_transition(nets, hidden_SH)
+        latent_SD = mean_SD + scale_SD * noise_SD
+        features_SD = nets["transformation_latente"](latent_SD)
+        pixels_SCYX = nets["decodeur"](torch.cat((features_SD, hidden_SH), -1)).sigmoid()
+        frames.append(pixels_SCYX[:, 0])
+        if t >= len(prefix_TYX):
+            code_SE = nets["encodeur"](pixels_SCYX)
+        inputs_SF = torch.cat((features_SD, code_SE), -1)
+        _, state = nets["gru"](inputs_SF[:, None], hidden_SH[None].contiguous())
+        hidden_SH = state[0]
+    return torch.stack(frames, 1)
+
+
+def progress(step, metrics_T4, seconds):
+    print(f"{step:,} frames in {seconds:.2f} s, mean ESS {metrics_T4[-1000:, 2].mean():.2f}", flush=True)
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("precision", choices=("bf16", "fp8"))
-    parser.add_argument("--output", type=Path, help="Directory for the checkpoint, trajectories and validation")
-    parser.add_argument("--seed", type=int, default=10_000)
-    parser.add_argument("--validate", action="store_true", help="Compare autonomous motion on 460 simulator clips")
-    parser.add_argument("--checkpoint", type=Path, help="Evaluate existing weights instead of training")
-    args = parser.parse_args(argv)
-    if not torch.cuda.is_available():
-        parser.error("A CUDA GPU is required")
-    if args.precision == "fp8" and torch.cuda.get_device_capability() < (8, 9):
-        parser.error("The FP8 recipe needs a GPU with native FP8 matrix multiplication")
-    if args.precision == "bf16" and not torch.cuda.is_bf16_supported(including_emulation=False):
-        parser.error("The BF16 recipe needs native BF16 support")
-
-    start = perf_counter()
-    output = ROOT / args.output if args.output else ROOT / "results" / "reproduction" / args.precision
-    if args.checkpoint is None and (output / "model.pt").exists():
-        parser.error(f"Choose a new --output directory, or use --checkpoint {output / 'model.pt'}")
-    output.mkdir(exist_ok=True, parents=True)
-    torch.manual_seed(args.seed)
+    parser.add_argument("--frames", type=int, default=100000)
+    parser.add_argument("--cpu", action="store_true")
+    parser.add_argument("--output", type=Path, default=Path("results/torch"))
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--checkpoint", type=Path, help="Generate from existing Torch weights")
+    source.add_argument("--resume", type=Path, help="Continue an interrupted training run")
+    args = parser.parse_args()
+    out = ROOT / args.output
+    out.mkdir(exist_ok=True, parents=True)
+    device = "cpu" if args.cpu else "cuda"
+    torch.set_num_threads(4)
+    torch.manual_seed(0)
     torch.set_float32_matmul_precision("high")
-    torch.backends.cudnn.allow_tf32 = True
-    model = MovingAgent(args.precision).cuda()
-    if args.checkpoint is None:
-        video, _ = moving_agent(50_000, seed=0)
-        length = len(video) // STREAMS
-        video = video[:STREAMS * length]
-        diffusion = round(fit_horizontal_diffusion(video), 6)
-        segments = torch.as_tensor(video.reshape(STREAMS, length, 32, 32), device="cuda")
-        trace, elapsed = train(model, segments, args.seed)
-        temporary = output / "model.pt.tmp"
-        torch.save(dict(model=model.state_dict(), precision=args.precision, seed=args.seed,
-                        diffusion=diffusion, trace=trace, elapsed=elapsed), temporary)
-        temporary.replace(output / "model.pt")
-        print(f"Training time {elapsed:.2f} s")
+    nets = construire_reseaux(device)
+    if args.checkpoint:
+        load_checkpoint(nets, ROOT / args.checkpoint)
     else:
-        checkpoint = torch.load(ROOT / args.checkpoint, map_location="cuda", weights_only=True)
-        state = checkpoint.get("model_options", {})
-        precision = checkpoint.get("precision", "fp8" if state.get("fp8_dense") else "bf16")
-        if args.precision != precision:
-            parser.error(f"The checkpoint uses {precision}")
-        model.load_state_dict(checkpoint["model"])
-        diffusion = checkpoint.get("diffusion", state.get("horizontal_render_diffusion", 0.577421))
-
-    forecasts = Forecasts(model, diffusion)
-    forecasts.save_paper(output / "paper.npz")
-    print(f"Saved five trajectories in {perf_counter() - start:.2f} s")
-    if args.validate:
-        write_results(output / "validation.csv", forecasts.validate(VALIDATION_COHORTS))
+        if (out / "model.pt").exists() and not args.resume:
+            parser.error("Choose a fresh --output directory or use --resume or --checkpoint")
+        with np.load(ROOT / "results/initial-2.npz") as initial:
+            import_weights(nets, initial)
+        resume = (
+            torch.load(ROOT / args.resume, map_location="cpu", weights_only=True) if args.resume else None
+        )
+        video_TYX, _ = moving_agent(args.frames, 0)
+        entrainer(
+            nets,
+            video_TYX[..., None].astype("float32") / 2,
+            graine=10002,
+            reprise=resume,
+            suivre=progress,
+            intervalle=5000,
+            intervalle_checkpoint=10000,
+            checkpoint=out / "model.pt",
+        )
+    truth_TYX = moving_agent(148, 100)[0] * 0.5
+    draws = forecast_draws(5, 148, archive=PAPER_DRAWS)
+    inputs = [torch.as_tensor(x, device=device, dtype=torch.float32) for x in (truth_TYX[:61], *draws)]
+    forecasts_STYX = generate(nets, *inputs).cpu().numpy()
+    if not np.isfinite(forecasts_STYX).all():
+        raise ValueError("Non-finite forecast")
+    np.savez(out / "paper.npz", truth_0=truth_TYX, forecast_0=forecasts_STYX, last_observed=60)
 
 
 if __name__ == "__main__":

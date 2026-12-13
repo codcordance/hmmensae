@@ -3,7 +3,9 @@ name = "ovsmc-torch"
 version = "0.1.0"
 requires-python = "==3.12.14"
 dependencies = [
+    "matplotlib>=3.11.2",
     "numpy>=2.5.5",
+    "pillow>=13.0.0",
     "scipy>=1.16",
     "torch==2.11.0+cu128",
 ]
