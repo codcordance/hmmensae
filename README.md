@@ -6,19 +6,24 @@ This repository contains our work for the *Hidden Markov Models and Sequential M
 
 We reproduce the experiment in Section 5.3 of [*Online Variational Sequential Monte Carlo*](https://proceedings.mlr.press/v235/mastrototaro24a.html) by Alessandro Mastrototaro and Jimmy Olsson (2024). We also study a simplified toy model. The experiment uses online variational sequential Monte Carlo (OVSMC) to train a generative model on a video of an agent moving behind an occluder.
 
-- In our [toy model](toy_model/), a point moves along a line, bounces at the endpoints and disappears inside a tunnel. A particle filter estimates its position while learning the drift and noise levels.
-- In our [reproduction](paper_reproduction/), the model learns from pixels alone. It observes 61 frames and generates the next 87 in the paper’s evaluation. We run the authors’ TensorFlow/Keras code and implement a faster version in PyTorch. We describe the [implementation differences and training times](paper_reproduction/REPRODUCTION.md).
+1. In our [toy model](toy_model/), a point moves along a line, bounces at the endpoints and disappears inside a tunnel. A particle filter estimates its position while learning the drift and noise levels.
 
-![Simulator and three PyTorch trajectories with synchronized height plots](paper_reproduction/data/compare.gif)
+   ![A particle filter tracks the point through a tunnel, then predicts its motion](toy_model/data/tunnel.gif)
 
-The animation starts at frame 41. All three samples share the same hidden state through frame 61. Each then uses independent random draws for 256 frames. The plot tracks the agent’s height whenever it is visible. The dashed line marks the end of conditioning after frame 61.
+   The filter uses the first 61 frames of a new trajectory. From frame 62, the model generates 139 steps without observations or visibility cues. The triangle switches from the filter mean to one sampled trajectory.
+
+2. In our [reproduction](paper_reproduction/), the model learns from pixels alone. It observes 61 frames and generates the next 87 in the paper’s evaluation. We run the authors’ TensorFlow/Keras code and implement a faster version in PyTorch. We describe the [implementation differences and training times](paper_reproduction/REPRODUCTION.md).
+
+   ![Simulator and three PyTorch trajectories with synchronized height plots](paper_reproduction/data/compare.gif)
+
+   The animation starts at frame 41. All three samples share the same hidden state through frame 61. Each then uses independent random draws for 256 frames. The plot tracks the agent’s height whenever it is visible. The dashed line marks the end of conditioning after frame 61.
 
 ## Run
 
 Install Git and [uv](https://docs.astral.sh/uv/) on x86-64 Linux or WSL2. From the repository root, run
 
 ```bash
-./run toy_model   # Train and test the 1D filter on CPU
+./run toy_model --gif  # Train and test the 1D filter and save results/toy_model/tunnel.gif
 ./run tf          # Train the TensorFlow/Keras reference on GPU
 ./run torch       # Train the PyTorch reproduction on GPU
 ./run gif         # Compare three PyTorch samples with the simulator

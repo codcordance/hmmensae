@@ -20,6 +20,7 @@ def main():
     parser.add_argument("--batch", type=int, default=5)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--bootstrap", action="store_true", help="Use the prior as proposal")
+    parser.add_argument("--gif", action="store_true", help="Render the conditional and autonomous tunnel animation")
     args = parser.parse_args()
     if min(args.steps, args.particles, args.batch) < 1:
         parser.error("Counts must be positive")
@@ -31,6 +32,12 @@ def main():
     train_T, seen_T, _ = simulate(args.steps, args.seed)
     history_TD = run(model, train_T, seen_T, train=True, **options)
     test_T, visible_T, truth_T = simulate(1000, args.seed + 1)
+    out = Path(__file__).resolve().parents[1] / "results" / ("bootstrap" if args.bootstrap else "toy_model")
+    out.mkdir(exist_ok=True, parents=True)
+    if args.gif:
+        from .animation import save_gif
+
+        save_gif(out / "tunnel.gif", model, test_T, visible_T, truth_T, args.particles, args.bootstrap)
     test_TD = run(model, test_T, visible_T, **options)
     if not (history_TD.isfinite().all() and test_TD.isfinite().all()):
         raise RuntimeError("Non-finite filter statistics")
@@ -43,8 +50,6 @@ def main():
         f"hidden RMSE {error_T[~visible_T].square().mean().sqrt():.4f}, "
         f"relative ESS {test_TD[:, 4].mean():.3f}"
     )
-    out = Path(__file__).resolve().parents[1] / "results" / ("bootstrap" if args.bootstrap else "toy_model")
-    out.mkdir(exist_ok=True, parents=True)
     torch.save(model.state_dict(), out / "model.pt")
     fig, axes = plt.subplots(3, 1, figsize=(10, 7), layout="constrained")
     for i, label in enumerate(("Absolute drift", "Process noise", "Sensor noise")):
