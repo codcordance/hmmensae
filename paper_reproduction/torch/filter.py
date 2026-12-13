@@ -263,6 +263,8 @@ def entrainer(
         return {
             "version": 2,
             "reglages": reglages,
+            "particle_seed": graine if reprise is None else reprise.get("particle_seed"),
+            "deterministic": torch.are_deterministic_algorithms_enabled(),
             "prochain_instant": instant,
             "reseaux": copier_reseaux(reseaux),
             "etat": tuple(valeur.detach().cpu() for valeur in etat),

@@ -8,6 +8,7 @@ from matplotlib import font_manager
 from PIL import Image, ImageDraw, ImageFont
 
 from .data import ROOT
+from .evaluate import height
 
 
 def font(size):
@@ -30,14 +31,7 @@ def read(path):
         return truth_TYX, samples_STYX
 
 
-def height(pixels_TYX, visible_TYX):
-    """Vertical centroid above the bottom row. Gaps denote fewer than three lit pixels."""
-    rows_TY = ((pixels_TYX >= 0.5) & visible_TYX).sum(-1)
-    area_T = rows_TY.sum(-1)
-    return np.where(area_T >= 3, (rows_TY @ np.arange(31, -1, -1)) / area_T.clip(min=1), np.nan)
-
-
-def render(truth_TYX, samples_STYX):
+def render(truth_TYX, samples_STYX, panel=None):
     """Align the same simulator trace with each draw on a fixed time scale."""
     visible_TYX = truth_TYX != 0.5
     panels = [truth_TYX, *samples_STYX]
@@ -52,7 +46,10 @@ def render(truth_TYX, samples_STYX):
     def y(i, value):
         return round(792 + i * 172 - value * 138 / 31)
 
-    base = Image.new("L", (1920, 1200), 255)
+    base = Image.new("L", (1920, 1200 + (panel.height if panel else 0)), 255)
+    if panel:
+        base.paste(panel, (0, 1200))
+        ImageDraw.Draw(base).line((32, 1200, 1888, 1200), fill=185, width=2)
     draw = ImageDraw.Draw(base)
     for i, name in enumerate(("Simulator", "Sample 1", "Sample 2", "Sample 3")):
         draw.text((252 + 472 * i, 41), name, font=title, fill=0, anchor="mm")
@@ -62,7 +59,7 @@ def render(truth_TYX, samples_STYX):
     draw.ellipse((649, 583, 663, 597), fill=0)
     draw.text((680, 590), "Sample", font=tick, fill=0, anchor="lm")
     for i in range(3):
-        draw.text((32, y(i, 15.5)), f"No. {i + 1}", font=label, fill=0, anchor="lm")
+        draw.text((32, y(i, 15.5)), f"#{i + 1}", font=label, fill=0, anchor="lm")
         for value in (0, 16, 31):
             draw.line((left, y(i, value), right, y(i, value)), fill=222, width=2)
             draw.text((left - 20, y(i, value)), str(value), font=tick, fill=65, anchor="rm")
@@ -104,11 +101,23 @@ def render(truth_TYX, samples_STYX):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--torch", type=Path, default=ROOT / "results/torch/rollout.npz")
+    parser.add_argument("--torch", type=Path, help="Override the example rollout")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--boxplot-csv", type=Path, help="Reuse a previous Monte Carlo evaluation")
+    group.add_argument("--boxplots", action="store_true", help="Evaluate ten fits from results/mc")
     parser.add_argument("--output", type=Path, default=ROOT / "results/compare.gif")
     args = parser.parse_args()
-    truth_TYX, samples_STYX = read(args.torch)
-    frames = render(truth_TYX, samples_STYX)
+    panel = None
+    if args.boxplots or args.boxplot_csv:
+        from .evaluate import evaluate, plot_boxplots, read_summary
+
+        directory = ROOT / "results/mc"
+        directory.mkdir(parents=True, exist_ok=True)
+        stats = read_summary(args.boxplot_csv) if args.boxplot_csv else evaluate(directory)
+        panel = plot_boxplots(directory / "boxplots.png", *stats)
+    example = "results/mc/10002" if panel is not None else "results/torch"
+    truth_TYX, samples_STYX = read(args.torch or ROOT / example / "rollout.npz")
+    frames = render(truth_TYX, samples_STYX, panel)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     next(frames).save(
         args.output,

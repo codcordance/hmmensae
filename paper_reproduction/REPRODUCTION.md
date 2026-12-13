@@ -19,6 +19,16 @@ Each point averages about 2,000 updates. We interpolate elapsed seconds between 
 
 Similar losses can hide different motion. On 300 test clips, the agent reappeared on the same side in 49.9% of clear gaps for mixed BF16 and 48.4% for Keras, versus 0% for the simulator. We counted gaps of at least four frames with three consecutive detections immediately before and after each gap.
 
+## Monte Carlo variability
+
+`./run mc` fits the same model ten times with particle seeds 10000–10009. We enable deterministic PyTorch operations. Repeating seed 10000 on the same GPU gave bitwise identical weights, particle states, optimizer states and training metrics after 100,000 frames. Each fit uses the same initial Keras weights and training video. The seed controls the initial particle states, Gaussian proposal draws and multinomial resampling. The example video uses seed 10002. Each dot in the boxplots represents a complete fit.
+
+Relative ESS is averaged over the last 2,000 training updates. We measure motion on 300 fixed test clips, with five matched draws per clip and 87 autonomous frames after 61 observations. Visibility is the fraction of frames with at least three detected pixels outside the mask. Vertical speed is the mean absolute change in visible height in pixels per frame. Crossings count stable returns on the opposite side per draw. The same-side fraction uses all stable returns as its denominator. Dashed lines use the simulator on the same clips.
+
+Across the ten fits, the median number of crossings per draw was 0.50 (range 0.33–1.11), compared with 2.05 in the simulator. The median same-side return rate was 52% (range 16–69%).
+
+The larger experiment saves `results/mc/boxplots.csv`, `results/mc/boxplots.png` and `results/compare.gif`. Use `./run gif --boxplots` to repeat evaluation from the saved fits. To redraw the GIF from the saved rollout and [scores](data/boxplots.csv), run `./run gif --boxplot-csv paper_reproduction/data/boxplots.csv`.
+
 ## Run
 
 From the repository root, `./run torch` uses mixed precision on GPUs with native BF16 support and FP32 otherwise. After running both [implementations](../README.md#run), add the FP32 baseline to the figure with

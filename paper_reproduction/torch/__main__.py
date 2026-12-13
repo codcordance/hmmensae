@@ -48,6 +48,8 @@ def progress(step, metrics_T4, seconds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--frames", type=int, default=100000)
+    parser.add_argument("--particle-seed", type=int, default=10002, help="Random stream for OVSMC sampling")
+    parser.add_argument("--deterministic", action="store_true", help="Require deterministic kernels for seed comparisons")
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument(
         "--precision",
@@ -60,6 +62,11 @@ def main():
     source.add_argument("--checkpoint", type=Path, help="Generate from existing Torch weights")
     source.add_argument("--resume", type=Path, help="Continue an interrupted training run")
     args = parser.parse_args()
+    if args.deterministic:
+        import os
+
+        os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+        torch.use_deterministic_algorithms(True)
     supported = not args.cpu and torch.cuda.is_bf16_supported(including_emulation=False)
     if args.precision == "bf16" and not supported:
         parser.error("Mixed BF16 requires a compatible CUDA GPU")
@@ -84,7 +91,7 @@ def main():
         entrainer(
             nets,
             video_TYX[..., None].astype("float32") / 2,
-            graine=10002,
+            graine=args.particle_seed,
             bf16=supported and args.precision != "fp32",
             reprise=resume,
             suivre=progress,

@@ -44,6 +44,31 @@ case "$command" in
     losses)
         exec uv run --locked --project "$torch" python -m paper_reproduction.losses "$@"
         ;;
+    mc)
+        # Reuse completed fits, keeping the data and Keras weights fixed.
+        for seed in {10000..10009}; do
+            dir="results/mc/$seed"
+            if [[ ! -s "$dir/rollout.npz" ]]; then
+                resume=()
+                if [[ -s "$dir/model.pt" ]]; then
+                    # A stop during forecasting leaves a complete training checkpoint.
+                    mode=$(uv run --locked --project "$torch" python - "$dir/model.pt" "$seed" <<'PYTHON'
+import sys
+import torch
+
+state = torch.load(sys.argv[1], map_location="cpu", weights_only=True)
+if not state.get("deterministic") or state.get("particle_seed") != int(sys.argv[2]):
+    raise ValueError(f"Incompatible Monte Carlo checkpoint: {sys.argv[1]}")
+print("--checkpoint" if state["prochain_instant"] == 100000 else "--resume")
+PYTHON
+                    )
+                    resume=("$mode" "$dir/model.pt")
+                fi
+                "$root/run" torch --deterministic --particle-seed "$seed" --output "$dir" "${resume[@]}"
+            fi
+        done
+        exec "$root/run" gif --boxplots "$@"
+        ;;
     gif)
         exec uv run --locked --project "$torch" python -m paper_reproduction.compare "$@"
         ;;
@@ -81,7 +106,7 @@ case "$command" in
             --evaluation-draws "$paper/data/paper_draws.npz" "$@"
         ;;
     *)
-        echo "Usage: ./run {toy_model|torch|tf|tf-original|gif|losses} [options]"
+        echo "Usage: ./run {toy_model|torch|tf|tf-original|gif|mc|losses} [options]"
         [[ "$command" == help || "$command" == --help ]]
         ;;
 esac

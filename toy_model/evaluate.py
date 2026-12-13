@@ -115,10 +115,7 @@ def evaluate(
 
 def plot_boxplots(path, rows, reference):
     """Render a static panel so the distribution stays fixed during the rollout."""
-    from matplotlib import rc_context
-    from matplotlib.figure import Figure
-    from matplotlib.ticker import MaxNLocator
-    from PIL import Image
+    from boxplots import render_panel
 
     names = (
         "Absolute drift",
@@ -128,50 +125,6 @@ def plot_boxplots(path, rows, reference):
         "Test log score",
     )
     targets = (*TRUTH, None, reference)
-    with rc_context({"font.family": "DejaVu Serif", "font.size": 11}):
-        fig = Figure(figsize=(12, 2.85), dpi=200)
-        axes = fig.subplots(1, 5)
-        fig.subplots_adjust(
-            left=0.085, right=0.974, bottom=0.095, top=0.685, wspace=0.75
-        )
-        fig.text(0.028, 0.865, f"Estimates across {len(rows)} training runs", size=15)
-        fig.text(
-            0.975,
-            0.87,
-            "Each dot represents one run. Dashed lines use the true parameters.",
-            ha="right",
-            color=".22",
-            size=11,
-        )
-        for ax, values, name, target in zip(axes, rows.T, names, targets, strict=True):
-            ax.set_title(name, fontsize=12, pad=10)
-            ax.boxplot(
-                values,
-                widths=0.34,
-                showfliers=False,
-                patch_artist=True,
-                boxprops={"facecolor": ".91", "edgecolor": "black"},
-                medianprops={"color": "black", "linewidth": 1.8},
-            )
-            ax.scatter(
-                np.linspace(1.27, 1.50, len(values)),
-                values,
-                s=14,
-                color=".18",
-                zorder=3,
-            )
-            if target is not None:
-                ax.axhline(target, ls=(0, (4, 3)), color=".32", lw=1)
-            ax.set_xlim(0.55, 1.62)
-            ax.margins(y=0.10)
-            ax.set_xticks([])
-            ax.tick_params(axis="y", labelsize=10, length=0, pad=5)
-            ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
-            ax.ticklabel_format(axis="y", style="plain", useOffset=False)
-            ax.grid(axis="y", color=".9", linewidth=0.65)
-            ax.set_axisbelow(True)
-            for spine in ax.spines.values():
-                spine.set_visible(False)
-        fig.savefig(path)
-    with Image.open(path) as image:
-        return image.convert("L").resize((1200, 285), Image.Resampling.LANCZOS)
+    return render_panel(path, rows, names, targets,
+                        f"Estimates across {len(rows)} training runs",
+                        "Each dot represents one run. Dashed lines use the true parameters.", 1200)
