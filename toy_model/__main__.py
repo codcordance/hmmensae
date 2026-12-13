@@ -20,10 +20,18 @@ def main():
     parser.add_argument("--batch", type=int, default=5)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--bootstrap", action="store_true", help="Use the prior as proposal")
-    parser.add_argument("--gif", action="store_true", help="Render the conditional and autonomous tunnel animation")
+    parser.add_argument(
+        "--gif", action="store_true", help="Render the conditional and autonomous tunnel animation"
+    )
+    parser.add_argument(
+        "--boxplots",
+        action="store_true",
+        help="Evaluate ten training seeds and include the five boxplots in the GIF if requested",
+    )
+    parser.add_argument("--workers", type=int, default=4, help="Parallel CPU workers for boxplots")
     args = parser.parse_args()
-    if min(args.steps, args.particles, args.batch) < 1:
-        parser.error("Counts must be positive")
+    if min(args.steps, args.particles, args.batch, args.workers) < 1:
+        parser.error("Counts and workers must be positive")
     torch.set_num_threads(1)
     torch.set_default_dtype(torch.float64)
     torch.manual_seed(args.seed)
@@ -34,10 +42,18 @@ def main():
     test_T, visible_T, truth_T = simulate(1000, args.seed + 1)
     out = Path(__file__).resolve().parents[1] / "results" / ("bootstrap" if args.bootstrap else "toy_model")
     out.mkdir(exist_ok=True, parents=True)
+    panel = None
+    if args.boxplots:
+        from .evaluate import evaluate, plot_boxplots
+
+        rows, reference = evaluate(
+            out, history_TD, args.seed, steps=args.steps, workers=args.workers, **options
+        )
+        panel = plot_boxplots(out / "boxplots.png", rows, reference)
     if args.gif:
         from .animation import save_gif
 
-        save_gif(out / "tunnel.gif", model, test_T, visible_T, truth_T, args.particles, args.bootstrap)
+        save_gif(out / "tunnel.gif", model, test_T, visible_T, truth_T, args.particles, args.bootstrap, panel)
     test_TD = run(model, test_T, visible_T, **options)
     if not (history_TD.isfinite().all() and test_TD.isfinite().all()):
         raise RuntimeError("Non-finite filter statistics")

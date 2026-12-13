@@ -10,7 +10,7 @@ We reproduce the experiment in Section 5.3 of [*Online Variational Sequential Mo
 
    ![A particle filter tracks the point through a tunnel, then predicts its motion](toy_model/data/tunnel.gif)
 
-   The filter uses the first 61 frames of a new trajectory. From frame 62, the model generates 139 steps without observations or visibility cues. The triangle switches from the filter mean to one sampled trajectory.
+   The filter uses the first 61 frames of a new trajectory. From frame 62, the model generates 139 steps without observations or visibility cues. The triangle switches from the filter mean to one sampled trajectory. The boxplots summarize ten independent fits. We average relative ESS over the final 2,000 steps and compute the mean test log score on an 800-point grid using a separate 3,000-step walk.
 
 2. In our [reproduction](paper_reproduction/), the model learns from pixels alone. It observes 61 frames and generates the next 87 in the paper’s evaluation. We run the authors’ TensorFlow/Keras code and implement a faster version in PyTorch. We describe the [implementation differences and training times](paper_reproduction/REPRODUCTION.md).
 
@@ -23,7 +23,7 @@ We reproduce the experiment in Section 5.3 of [*Online Variational Sequential Mo
 Install Git and [uv](https://docs.astral.sh/uv/) on x86-64 Linux or WSL2. From the repository root, run
 
 ```bash
-./run toy_model --gif  # Train and test the 1D filter and save results/toy_model/tunnel.gif
+./run toy_model --gif --boxplots  # Generate the tunnel GIF with five boxplots
 ./run tf          # Train the TensorFlow/Keras reference on GPU
 ./run torch       # Train the PyTorch reproduction on GPU
 ./run gif         # Compare three PyTorch samples with the simulator

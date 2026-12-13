@@ -31,7 +31,7 @@ def forecast(model, obs_K, seen_K, particles, bootstrap):
     return torch.stack(clouds).numpy(), future_FN.numpy()
 
 
-def save_gif(path, model, obs_T, seen_T, truth_T, particles, bootstrap):
+def save_gif(path, model, obs_T, seen_T, truth_T, particles, bootstrap, panel=None):
     """Keep the test filter's random stream unchanged. Truth is only used for display."""
     with torch.random.fork_rng(devices=[]):
         clouds, future = forecast(model, obs_T[:K], seen_T[:K], particles, bootstrap)
@@ -39,9 +39,17 @@ def save_gif(path, model, obs_T, seen_T, truth_T, particles, bootstrap):
     series = np.concatenate((means, future[:, 0]))
 
     def render(i):
-        return frame(
+        track = frame(
             i, truth_T.numpy(), obs_T.numpy(), seen_T.numpy(), clouds, future, series
         )
+
+        if panel is None:
+            return track
+        canvas = Image.new("L", (track.width, track.height + panel.height), 255)
+        canvas.paste(track)
+        canvas.paste(panel, (0, track.height))
+        ImageDraw.Draw(canvas).line((34, track.height, 1166, track.height), fill=185)
+        return canvas
 
     render(0).save(
         path,
