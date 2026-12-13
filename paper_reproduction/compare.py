@@ -104,18 +104,18 @@ def main():
     parser.add_argument("--torch", type=Path, help="Override the example rollout")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--boxplot-csv", type=Path, help="Reuse a previous Monte Carlo evaluation")
-    group.add_argument("--boxplots", action="store_true", help="Evaluate ten fits from results/mc")
+    group.add_argument("--boxplots", action="store_true", help="Evaluate ten fits from results/mc-systematic")
     parser.add_argument("--output", type=Path, default=ROOT / "results/compare.gif")
     args = parser.parse_args()
     panel = None
     if args.boxplots or args.boxplot_csv:
         from .evaluate import evaluate, plot_boxplots, read_summary
 
-        directory = ROOT / "results/mc"
+        directory = ROOT / "results/mc-systematic"
         directory.mkdir(parents=True, exist_ok=True)
         stats = read_summary(args.boxplot_csv) if args.boxplot_csv else evaluate(directory)
         panel = plot_boxplots(directory / "boxplots.png", *stats)
-    example = "results/mc/10002" if panel is not None else "results/torch"
+    example = "results/mc-systematic/10002" if panel is not None else "results/torch"
     truth_TYX, samples_STYX = read(args.torch or ROOT / example / "rollout.npz")
     frames = render(truth_TYX, samples_STYX, panel)
     args.output.parent.mkdir(exist_ok=True, parents=True)

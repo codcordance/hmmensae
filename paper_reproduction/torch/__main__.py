@@ -9,6 +9,7 @@ import torch
 from ..data import PAPER_DRAWS, ROOT, forecast_draws, moving_agent
 from .filter import entrainer, load_checkpoint, parametres_transition, proposer
 from .keras import import_weights
+from .resampling import METHODS
 from .reseaux import construire_reseaux
 
 
@@ -47,6 +48,7 @@ def progress(step, metrics_T4, seconds):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--resampling", choices=METHODS, default="systematic")
     parser.add_argument("--frames", type=int, default=100000)
     parser.add_argument("--particle-seed", type=int, default=10002, help="Random stream for OVSMC sampling")
     parser.add_argument("--deterministic", action="store_true", help="Require deterministic kernels for seed comparisons")
@@ -92,6 +94,7 @@ def main():
             nets,
             video_TYX[..., None].astype("float32") / 2,
             graine=args.particle_seed,
+            resampling=args.resampling,
             bf16=supported and args.precision != "fp32",
             reprise=resume,
             suivre=progress,

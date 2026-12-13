@@ -14,6 +14,7 @@ import torch
 from torch.nn import functional as F
 
 from .keras import KerasAdam
+from .resampling import ancetres
 
 
 def image_torch(images, appareil):
@@ -73,12 +74,6 @@ def poids_proposes(reseaux, image, encodage, h, bruit):
     return x, log_poids, logits_KCYX
 
 
-def ancetres(log_poids, nombre, alea):
-    poids_cumules = log_poids.softmax(dim=0).cumsum(0)
-    uniformes = torch.rand(nombre, device=log_poids.device, generator=alea)
-    return torch.searchsorted(poids_cumules, uniformes).clamp_max(len(log_poids) - 1)
-
-
 def copier_reseaux(reseaux):
     return {
         nom: {cle: valeur.detach().cpu().clone() for cle, valeur in reseau.state_dict().items()}
@@ -109,6 +104,7 @@ def entrainer(
     reseaux,
     images,
     *,
+    resampling="systematic",
     nombre_images=None,
     N=20,
     L=5,
@@ -179,6 +175,8 @@ def entrainer(
             x, log_poids, _ = poids_proposes(reseaux, image, encode(encodeur, image, bf16), h, bruit)
         etat = (h, x[:, None, :], log_poids)
     else:
+        if reprise.get("resampling", "multinomial") != resampling:
+            raise ValueError("Resume with the original resampling method")
         if tuple(reprise["reglages"]) != reglages:
             raise ValueError(
                 "La reprise doit utiliser la même vidéo, les mêmes particules et le même backend."
@@ -211,7 +209,7 @@ def entrainer(
         image = fenetre_TCYX[-1:]
 
         # 1. SÉLECTIONNER L ANCÊTRES POUR LA PROPOSITION
-        selection_L = ancetres(log_poids, L, alea)
+        selection_L = ancetres(log_poids, L, alea, resampling)
         codes_TE = encode(encodeur, fenetre_TCYX, bf16)
         sequence_LTH = memoire(h, x, selection_L, codes_TE[:-1])
         bruit_LD = torch.randn((L, taille_x), generator=alea, device=appareil)
@@ -222,7 +220,7 @@ def entrainer(
         mettre_a_jour(perte_q, params_q, optim_q)
 
         # 3. SÉLECTIONNER N ANCÊTRES DANS LA POPULATION PRÉCÉDENTE
-        selection_N = ancetres(log_poids, N, alea)
+        selection_N = ancetres(log_poids, N, alea, resampling)
         # La proposition utilise maintenant ses paramètres mis à jour à l'étape 2
         with torch.no_grad():
             codes_TE = encode(encodeur, fenetre_TCYX, bf16)
@@ -263,6 +261,7 @@ def entrainer(
         return {
             "version": 2,
             "reglages": reglages,
+            "resampling": resampling,
             "particle_seed": graine if reprise is None else reprise.get("particle_seed"),
             "deterministic": torch.are_deterministic_algorithms_enabled(),
             "prochain_instant": instant,

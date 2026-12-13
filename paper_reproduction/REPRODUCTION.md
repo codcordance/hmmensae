@@ -11,6 +11,12 @@ We keep the authors’ convolutional encoder and decoder, 32-unit GRU and 128-di
 
 On an RTX 5050 Laptop GPU, the mixed run took **22% less time** than FP32 and was **43× faster** than the stabilized Keras run. These are individual timings. PyTorch imports fresh Keras weights, reorders the GRU gates and preserves repeated Adam updates for shared parameters. The two PyTorch runs share initialization and sampling seeds. The Keras run uses different seeds.
 
+## Resampling
+
+The timings above and the loss curves below use the authors’ multinomial rule. Our PyTorch default now uses systematic resampling for both the five proposal draws and the twenty model draws. Each pass samples a fresh uniform offset and uses it to shift an evenly spaced grid on the cumulative particle weights.
+
+Use `./run torch --resampling METHOD --output results/METHOD` with `systematic`, `multinomial`, `stratified` or `residual`. Multinomial sampling draws each parent independently. Stratified sampling draws a separate offset per stratum. Residual sampling assigns the integer part of each expected offspring count and draws the remaining parents from the fractional parts. We compute those counts over all 20 parents even when drawing only five children.
+
 ## Training losses
 
 ![Training losses versus elapsed time on the left and differences from Keras at matched steps on the right](data/losses.png)
@@ -21,19 +27,20 @@ Similar losses can hide different motion. On 300 test clips, the agent reappeare
 
 ## Monte Carlo variability
 
-`./run mc` fits the same model ten times with particle seeds 10000–10009. We enable deterministic PyTorch operations. Repeating seed 10000 on the same GPU gave bitwise identical weights, particle states, optimizer states and training metrics after 100,000 frames. Each fit uses the same initial Keras weights and training video. The seed controls the initial particle states, Gaussian proposal draws and multinomial resampling. The example video uses seed 10002. Each dot in the boxplots represents a complete fit.
+`./run mc` fits the same model ten times with particle seeds 10000–10009. We enable deterministic PyTorch operations. Each fit uses the same initial Keras weights and training video. The seed controls the initial particle states, Gaussian proposal draws and systematic resampling. The example video uses seed 10002. Each dot in the boxplots represents a complete fit.
 
 Relative ESS is averaged over the last 2,000 training updates. We measure motion on 300 fixed test clips, with five matched draws per clip and 87 autonomous frames after 61 observations. Visibility is the fraction of frames with at least three detected pixels outside the mask. Vertical speed is the mean absolute change in visible height in pixels per frame. Crossings count stable returns on the opposite side per draw. The same-side fraction uses all stable returns as its denominator. Dashed lines use the simulator on the same clips.
 
-Across the ten fits, the median number of crossings per draw was 0.50 (range 0.33–1.11), compared with 2.05 in the simulator. The median same-side return rate was 52% (range 16–69%).
+For the archived multinomial GIF and scores, the median number of crossings per draw was 0.50 (range 0.33–1.11), compared with 2.05 in the simulator. The median same-side return rate was 52% (range 16–69%).
 
-The larger experiment saves `results/mc/boxplots.csv`, `results/mc/boxplots.png` and `results/compare.gif`. Use `./run gif --boxplots` to repeat evaluation from the saved fits. To redraw the GIF from the saved rollout and [scores](data/boxplots.csv), run `./run gif --boxplot-csv paper_reproduction/data/boxplots.csv`.
+The larger experiment saves `results/mc-systematic/boxplots.csv`, `results/mc-systematic/boxplots.png` and `results/compare.gif`. Use `./run gif --boxplots` to repeat evaluation from the saved fits.
 
 ## Run
 
-From the repository root, `./run torch` uses mixed precision on GPUs with native BF16 support and FP32 otherwise. After running both [implementations](../README.md#run), add the FP32 baseline to the figure with
+From the repository root, `./run torch` uses mixed precision on GPUs with native BF16 support and FP32 otherwise. To recreate the original loss comparison after running TensorFlow, use
 
 ```bash
-./run torch --precision fp32 --output results/fp32
-./run losses --torch results/fp32/model.pt --bf16 results/torch/model.pt
+./run torch --resampling multinomial --precision fp32 --output results/fp32
+./run torch --resampling multinomial --precision bf16 --output results/multinomial
+./run losses --torch results/fp32/model.pt --bf16 results/multinomial/model.pt
 ```

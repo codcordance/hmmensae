@@ -99,6 +99,7 @@ def score(path, seed, clips):
         state["prochain_instant"] != 100000
         or state.get("particle_seed") != seed
         or not state.get("deterministic")
+        or state.get("resampling") != "systematic"
         or tuple(config[:3]) != (20, 5, 40)
     ):
         raise ValueError(f"Unexpected checkpoint for particle seed {seed}: {path}")

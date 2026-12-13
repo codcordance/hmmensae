@@ -47,7 +47,7 @@ case "$command" in
     mc)
         # Reuse completed fits, keeping the data and Keras weights fixed.
         for seed in {10000..10009}; do
-            dir="results/mc/$seed"
+            dir="results/mc-systematic/$seed"
             if [[ ! -s "$dir/rollout.npz" ]]; then
                 resume=()
                 if [[ -s "$dir/model.pt" ]]; then
@@ -57,7 +57,7 @@ import sys
 import torch
 
 state = torch.load(sys.argv[1], map_location="cpu", weights_only=True)
-if not state.get("deterministic") or state.get("particle_seed") != int(sys.argv[2]):
+if state.get("resampling") != "systematic" or not state.get("deterministic") or state.get("particle_seed") != int(sys.argv[2]):
     raise ValueError(f"Incompatible Monte Carlo checkpoint: {sys.argv[1]}")
 print("--checkpoint" if state["prochain_instant"] == 100000 else "--resume")
 PYTHON
