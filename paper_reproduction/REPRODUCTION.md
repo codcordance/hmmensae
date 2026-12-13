@@ -17,10 +17,6 @@ The timings above and the loss curves below use the authors’ multinomial rule.
 
 Use `./run torch --resampling METHOD --output results/METHOD` with `systematic`, `multinomial`, `stratified` or `residual`. Multinomial sampling draws each parent independently. Stratified sampling draws a separate offset per stratum. Residual sampling assigns the integer part of each expected offspring count and draws the remaining parents from the fractional parts. We compute those counts over all 20 parents even when drawing only five children.
 
-![Systematic reference and four alternatives on the same training video](data/resampling.png)
-
-We compared [five settings](data/resampling.csv) on the same 300 clips. The score averages six absolute discrepancies from the simulator. We divide vertical and horizontal speed errors by the corresponding mean simulator speeds and crossing errors by the simulator’s mean crossing count. Visibility, reversals at both walls and same-side returns use differences in proportions. We detect a reversal from a visible peak or trough in the outer 15% of the frame with at least 4% prominence. The intervals reflect uncertainty across clips for these fitted models. One fit per method cannot establish which rule performs best across training seeds.
-
 ## Training losses
 
 ![Training losses versus elapsed time on the left and differences from Keras at matched steps on the right](data/losses.png)
