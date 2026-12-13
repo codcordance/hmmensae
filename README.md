@@ -2,18 +2,20 @@
 
 Aurélien TARROUX, Émile GUILLAUME, Quentin COMMELIN and Rémy SIAHAAN--GENSOLLEN
 
-What can we infer about a moving object once it disappears from view? We explore this question with online variational sequential Monte Carlo (OVSMC).
+This repository contains our work for the *Hidden Markov Models and Sequential Monte-Carlo Methods* course in our third year at ENSAE Paris.
 
-- In the [1D toy model](toy_model/), a point passes through a tunnel. A particle filter tracks its position and learns the drift and noise levels from noisy observations.
-- In our [reproduction of Section 5.3](paper_reproduction/REPRODUCTION.md), a recurrent model learns from pixels alone. It observes 61 frames and generates the next 87.
+We reproduce the experiment in Section 5.3 of [*Online Variational Sequential Monte Carlo*](https://proceedings.mlr.press/v235/mastrototaro24a.html) by Alessandro Mastrototaro and Jimmy Olsson (2024). We also study a simplified toy model. The experiment uses online variational sequential Monte Carlo (OVSMC) to train a generative model on a video of an agent moving behind an occluder.
 
-![The simulator and one trajectory each from TensorFlow and PyTorch](paper_reproduction/data/compare.gif)
+- In our [toy model](toy_model/), a point moves along a line, bounces at the endpoints and disappears inside a tunnel. A particle filter estimates its position while learning the drift and noise levels.
+- In our [reproduction](paper_reproduction/), the model learns from pixels alone. It observes 61 frames and generates the next 87. We run the authors’ TensorFlow/Keras code and implement a faster version in PyTorch. We describe the [implementation differences and training times](paper_reproduction/REPRODUCTION.md).
 
-The gray strip hides the agent. The animation starts at frame 41. After the tick, the models generate their own continuations without seeing any more frames from the simulator.
+![The simulator and one generated trajectory each from TensorFlow and PyTorch](paper_reproduction/data/compare.gif)
+
+The animation starts at frame 41. The gray strip hides the agent. The tick marks the start of autonomous generation.
 
 ## Run
 
-Install Git and [uv](https://docs.astral.sh/uv/) on x86-64 Linux or WSL2. Run these commands from the repository root.
+Install Git and [uv](https://docs.astral.sh/uv/) on x86-64 Linux or WSL2. From the repository root, run
 
 ```bash
 ./run toy_model   # Train and test the 1D filter on CPU
@@ -22,8 +24,6 @@ Install Git and [uv](https://docs.astral.sh/uv/) on x86-64 Linux or WSL2. Run th
 ./run gif         # Compare both models on the same clip
 ```
 
-The launcher creates a separate locked environment for each model. The video experiments use an NVIDIA GPU by default. See [training times and CPU checks](paper_reproduction/REPRODUCTION.md).
-
-Outputs include `results/toy_model/filter.png` and `results/compare.gif`.
+The launcher creates separate environments and saves outputs to `results/`. The video experiments use an NVIDIA GPU by default.
 
 [MIT license](LICENSE)
