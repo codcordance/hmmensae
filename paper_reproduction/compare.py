@@ -1,4 +1,4 @@
-"""Render one matched draw at native pixel values, enlarged without interpolation."""
+"""Render three PyTorch draws at native pixel values, enlarged without interpolation."""
 
 import argparse
 from pathlib import Path
@@ -15,56 +15,107 @@ def font(size):
     return ImageFont.truetype(font_manager.findfont(family), size)
 
 
-def read(path, sample):
+def read(path):
     with np.load(path) as archive:
-        if int(archive.get("last_observed", 60)) != 60:
-            raise ValueError("Expected 61 conditioning frames")
+        if int(archive["last_observed"]) != 60 or "shared_draw" not in archive:
+            raise ValueError("Regenerate the shared rollout with ./run torch --checkpoint ...")
         truth_TYX = archive["truth_0"]
-        pixels_TYX = archive["forecast_0"][sample]
-        if pixels_TYX.shape != (148, 32, 32) or not np.isfinite(pixels_TYX).all():
+        # Retain the original illustrated draw first. Add the first two alternatives in file order.
+        samples_STYX = archive["forecast_0"][[3, 0, 1]]
+        if samples_STYX.shape != (3, 317, 32, 32) or not np.isfinite(samples_STYX).all():
             raise ValueError(f"Invalid forecasts in {path}")
-        return truth_TYX, pixels_TYX
+        np.testing.assert_allclose(
+            samples_STYX[:, :61], np.broadcast_to(samples_STYX[0, :61], samples_STYX[:, :61].shape), atol=1e-5
+        )
+        return truth_TYX, samples_STYX
+
+
+def height(pixels_TYX, visible_TYX):
+    """Vertical centroid above the bottom row. Gaps denote fewer than three lit pixels."""
+    rows_TY = ((pixels_TYX >= 0.5) & visible_TYX).sum(-1)
+    area_T = rows_TY.sum(-1)
+    return np.where(area_T >= 3, (rows_TY @ np.arange(31, -1, -1)) / area_T.clip(min=1), np.nan)
+
+
+def render(truth_TYX, samples_STYX):
+    """Align the same simulator trace with each draw on a fixed time scale."""
+    visible_TYX = truth_TYX != 0.5
+    panels = [truth_TYX, *samples_STYX]
+    series = [height(pixels_TYX, visible_TYX) for pixels_TYX in panels]
+    title, label, tick = font(46), font(36), font(30)
+    length = len(truth_TYX)
+    left, right = 194, 1858
+
+    def x(t):
+        return round(left + t * (right - left) / (length - 1))
+
+    def y(i, value):
+        return round(792 + i * 172 - value * 138 / 31)
+
+    base = Image.new("L", (1920, 1200), 255)
+    draw = ImageDraw.Draw(base)
+    for i, name in enumerate(("Simulator", "Sample 1", "Sample 2", "Sample 3")):
+        draw.text((252 + 472 * i, 41), name, font=title, fill=0, anchor="mm")
+    draw.text((32, 590), "Height (pixels)", font=label, fill=0, anchor="lm")
+    draw.line((346, 590, 402, 590), fill=128, width=6)
+    draw.text((418, 590), "Simulator", font=tick, fill=25, anchor="lm")
+    draw.ellipse((649, 583, 663, 597), fill=0)
+    draw.text((680, 590), "Sample", font=tick, fill=0, anchor="lm")
+    for i in range(3):
+        draw.text((32, y(i, 15.5)), f"No. {i + 1}", font=label, fill=0, anchor="lm")
+        for value in (0, 16, 31):
+            draw.line((left, y(i, value), right, y(i, value)), fill=222, width=2)
+            draw.text((left - 20, y(i, value)), str(value), font=tick, fill=65, anchor="rm")
+        for pos in range(y(i, 31), y(i, 0), 14):
+            draw.line((x(60.5), pos, x(60.5), pos + 7), fill=100, width=3)
+    for frame in (1, 31, 61, 93, 125, 157, 189, 221, 253, 285, length):
+        draw.text((x(frame - 1), 1171), str(frame), font=tick, fill=65, anchor="mm")
+
+    # Draw only past detections. No line spans a gap inside the occluder.
+    for t in range(length):
+        for i in range(3):
+            ref = series[0][t]
+            if np.isfinite(ref):
+                if t and np.isfinite(series[0][t - 1]):
+                    draw.line((x(t - 1), y(i, series[0][t - 1]), x(t), y(i, ref)), fill=128, width=5)
+                draw.ellipse((x(t) - 2, y(i, ref) - 2, x(t) + 2, y(i, ref) + 2), fill=128)
+            value = series[i + 1][t]
+            if np.isfinite(value):
+                cy = y(i, value)
+                draw.ellipse((x(t) - 3, cy - 3, x(t) + 3, cy + 3), fill=0)
+        if t < 40:
+            continue
+        canvas = base.copy()
+        overlay = ImageDraw.Draw(canvas)
+        for i, pixels_TYX in enumerate(panels):
+            image = Image.fromarray(np.rint(pixels_TYX[t].clip(0, 1) * 255).astype("uint8"))
+            canvas.paste(image.resize((448, 448), Image.Resampling.NEAREST), (28 + 472 * i, 82))
+        phase = "Shared conditioning" if t < 61 else "Autonomous generation"
+        overlay.text((1470, 590), phase, font=label, fill=0, anchor="rm")
+        overlay.text((1888, 590), f"Frame {t + 1} / {length}", font=label, fill=0, anchor="rm")
+        for i in range(3):
+            overlay.line((x(t), y(i, 31), x(t), y(i, 0)), fill=165, width=2)
+            value = series[i + 1][t]
+            if np.isfinite(value):
+                cy = y(i, value)
+                overlay.ellipse((x(t) - 6, cy - 6, x(t) + 6, cy + 6), fill=0)
+        yield canvas
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--keras", type=Path, default=ROOT / "results/tensorflow.npz")
-    parser.add_argument("--torch", type=Path, default=ROOT / "results/torch/paper.npz")
-    parser.add_argument("--sample", type=int, choices=range(1, 6), default=4)
+    parser.add_argument("--torch", type=Path, default=ROOT / "results/torch/rollout.npz")
     parser.add_argument("--output", type=Path, default=ROOT / "results/compare.gif")
     args = parser.parse_args()
-    truth_TYX, keras_TYX = read(args.keras, args.sample - 1)
-    reference_TYX, torch_TYX = read(args.torch, args.sample - 1)
-    np.testing.assert_array_equal(reference_TYX, truth_TYX)
-    title, small = font(29), font(23)
-    frames = []
-    # Show the final 21 conditioning frames and the entire autonomous rollout.
-    start = 40
-    for t, panels in enumerate(zip(truth_TYX, keras_TYX, torch_TYX, strict=True)):
-        if t < start:
-            continue
-        canvas = Image.new("L", (864, 386), 255)
-        draw = ImageDraw.Draw(canvas)
-        for i, (label, pixels_YX) in enumerate(zip(("Simulator", "TensorFlow", "PyTorch"), panels)):
-            left = 24 + i * 280
-            draw.text((left + 128, 31), label, font=title, fill=0, anchor="mm")
-            image = Image.fromarray(np.rint(pixels_YX.clip(0, 1) * 255).astype("uint8"))
-            canvas.paste(image.resize((256, 256), Image.Resampling.NEAREST), (left, 58))
-        cut = 24 + round(816 * (61 - start) / (148 - start))
-        draw.line((24, 334, 840, 334), fill=210, width=4)
-        draw.line((24, 334, 24 + round(816 * (t + 1 - start) / (148 - start)), 334), fill=0, width=4)
-        draw.line((cut, 326, cut, 342), fill=0, width=2)
-        label = "Conditioning" if t < 61 else "Autonomous generation"
-        draw.text((24, 361), label, font=small, fill=0, anchor="lm")
-        draw.text((840, 361), f"Frame {t + 1} / 148", font=small, fill=0, anchor="rm")
-        frames.append(canvas)
+    truth_TYX, samples_STYX = read(args.torch)
+    frames = render(truth_TYX, samples_STYX)
     args.output.parent.mkdir(exist_ok=True, parents=True)
-    frames[0].save(
+    next(frames).save(
         args.output,
         save_all=True,
-        append_images=frames[1:],
+        append_images=frames,
         loop=0,
-        duration=[80] * (60 - start) + [450] + [80] * 86 + [650],
+        duration=[80] * 20 + [450] + [80] * 255 + [650],
         optimize=False,
     )
 

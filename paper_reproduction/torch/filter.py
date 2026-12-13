@@ -52,6 +52,14 @@ def proposer(reseaux, h, encodage):
     return reseaux["proposition_mu"](a), reseaux["proposition_sigma"](a)
 
 
+def encode(module, frames_TCYX, bf16):
+    """Use mixed precision only inside the CNN encoder. Restore FP32 before the GRU."""
+    if not bf16:
+        return module(frames_TCYX)
+    with torch.autocast("cuda", dtype=torch.bfloat16, cache_enabled=False):
+        return module(frames_TCYX).float()
+
+
 def poids_proposes(reseaux, image, encodage, h, bruit):
     mu_q_KD, sigma_q_KD = proposer(reseaux, h, encodage)
     x = mu_q_KD + sigma_q_KD * bruit
@@ -113,6 +121,7 @@ def entrainer(
     checkpoint=None,
     intervalle_checkpoint=1000,
     taux_adam=1e-4,
+    bf16=False,
 ):
     """Parcourir les images dans l’ordre, avec deux mises à jour Adam par image."""
     if min(intervalle, intervalle_checkpoint, N, L, longueur_fenetre) < 1:
@@ -158,6 +167,8 @@ def entrainer(
     optim_q = KerasAdam(params_q, shared, taux_adam)
     optim_p = KerasAdam(params_p, shared, taux_adam)
     reglages = (N, L, longueur_fenetre, empreinte, appareil.type)
+    if bf16:
+        reglages += ("encoder",)
     mesures_T4 = torch.empty((fin - 1, 4), device=appareil)
     if reprise is None:
         debut = 1
@@ -165,7 +176,7 @@ def entrainer(
             h = torch.randn((N, taille_h), generator=alea, device=appareil)
             bruit = torch.randn((N, taille_x), generator=alea, device=appareil)
             image = video[:1]
-            x, log_poids, _ = poids_proposes(reseaux, image, encodeur(image), h, bruit)
+            x, log_poids, _ = poids_proposes(reseaux, image, encode(encodeur, image, bf16), h, bruit)
         etat = (h, x[:, None, :], log_poids)
     else:
         if tuple(reprise["reglages"]) != reglages:
@@ -201,7 +212,7 @@ def entrainer(
 
         # 1. SÉLECTIONNER L ANCÊTRES POUR LA PROPOSITION
         selection_L = ancetres(log_poids, L, alea)
-        codes_TE = encodeur(fenetre_TCYX)
+        codes_TE = encode(encodeur, fenetre_TCYX, bf16)
         sequence_LTH = memoire(h, x, selection_L, codes_TE[:-1])
         bruit_LD = torch.randn((L, taille_x), generator=alea, device=appareil)
         _, scores_L, _ = poids_proposes(reseaux, image, codes_TE[-1:], sequence_LTH[:, -1], bruit_LD)
@@ -214,7 +225,7 @@ def entrainer(
         selection_N = ancetres(log_poids, N, alea)
         # La proposition utilise maintenant ses paramètres mis à jour à l'étape 2
         with torch.no_grad():
-            codes_TE = encodeur(fenetre_TCYX)
+            codes_TE = encode(encodeur, fenetre_TCYX, bf16)
 
         # 4. CALCULER LA PERTE ET LES GRADIENTS DU MODÈLE
         sequence_NTH = memoire(h, x, selection_N, codes_TE[:-1])
@@ -245,6 +256,7 @@ def entrainer(
 
     chrono = perf_counter()
     duree_precedente = reprise.get("duree_cumulee_s", reprise["duree_s"]) if reprise else 0.0
+    timings = list(reprise.get("timings", [])) if reprise else []
 
     def etat_sauvegarde(instant, valeurs, predictions_NCYX):
         duree = perf_counter() - chrono
@@ -260,6 +272,7 @@ def entrainer(
             "mesures": valeurs.clone(),
             "predictions": predictions_NCYX.detach().cpu(),
             "duree_s": duree,
+            "timings": timings.copy(),
             "duree_cumulee_s": duree_precedente + duree,
         }
 
@@ -307,6 +320,7 @@ def entrainer(
         )
         if publier or sauvegarde_periodique:
             valeurs = mesures_T4[:t].cpu()
+            timings.append((t, duree_precedente + perf_counter() - chrono))
             if not torch.isfinite(valeurs).all():
                 raise RuntimeError(f"Perte ou poids non finis avant l'image {instant}.")
             if sauvegarde_periodique:

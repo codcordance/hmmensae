@@ -41,6 +41,9 @@ case "$command" in
     toy_model|toy)
         exec uv run --locked --project toy_model python -m toy_model "$@"
         ;;
+    losses)
+        exec uv run --locked --project "$torch" python -m paper_reproduction.losses "$@"
+        ;;
     gif)
         exec uv run --locked --project "$torch" python -m paper_reproduction.compare "$@"
         ;;
@@ -78,7 +81,7 @@ case "$command" in
             --evaluation-draws "$paper/data/paper_draws.npz" "$@"
         ;;
     *)
-        echo "Usage: ./run {toy_model|torch|tf|tf-original|gif} [options]"
+        echo "Usage: ./run {toy_model|torch|tf|tf-original|gif|losses} [options]"
         [[ "$command" == help || "$command" == --help ]]
         ;;
 esac

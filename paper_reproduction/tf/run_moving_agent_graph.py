@@ -189,6 +189,7 @@ def main():
     trace = [tf.stack((log_weights[monitor] - pf.logL, tf.reduce_logsumexp(log_weights) - pf.logN,
                        tf.constant(0, tf.float64)))]
     stored = []
+    timings = []
     first_step, previous_elapsed = 1, 0.0
     if checkpoint.is_file():
         with np.load(checkpoint, allow_pickle=False) as saved:
@@ -206,6 +207,7 @@ def main():
             weights = tf.constant(saved["weights"])
             stored.append(saved["metrics"])
             previous_elapsed = float(saved["elapsed"])
+            timings = saved["timings"].tolist() if "timings" in saved else [[first_step - 1, previous_elapsed]]
             trace = []
     started = perf_counter()
     if args.stabilize_endpoints:
@@ -227,6 +229,7 @@ def main():
                 offset = np.flatnonzero(~np.isfinite(diagnostics).all(axis=1))[0]
                 raise RuntimeError(f"Nonfinite diagnostics at step {step - len(diagnostics) + 1 + offset}")
             elapsed = previous_elapsed + perf_counter() - started
+            timings.append((step, elapsed))
             if report:
                 print(f"{step}/{args.steps} | {elapsed:.2f} s | ELBO and ESS {diagnostics.mean(axis=0)}", flush=True)
             stored.append(diagnostics)
@@ -237,8 +240,8 @@ def main():
                                for j, variable in enumerate(optimizer.variables())})
                 atomic_archive(checkpoint, dict(values, configuration=configuration, step=step, elapsed=elapsed,
                                                 rng=rng.state.numpy(), particles=particles.numpy(), weights=weights.numpy(),
-                                                metrics=np.concatenate(stored)))
-    result.update(tape, metrics=np.concatenate(stored), particles=particles.numpy(), weights=weights.numpy(),
+                                                timings=np.asarray(timings), metrics=np.concatenate(stored)))
+    result.update(tape, timings=np.asarray(timings), metrics=np.concatenate(stored), particles=particles.numpy(), weights=weights.numpy(),
                   elapsed=previous_elapsed + perf_counter() - started, training_device=particles.device,
                   stable_bernoulli_endpoints=args.stabilize_endpoints)
     if args.tape:
