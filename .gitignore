@@ -4,5 +4,5 @@ __pycache__/
 .cuda11/
 .cuda-toolkit/
 results/
-/tensorflow/upstream/
+/paper_reproduction/tf/upstream/
 *:Zone.Identifier

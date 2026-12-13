@@ -2,26 +2,28 @@
 
 Aurélien TARROUX, Émile GUILLAUME, Quentin COMMELIN and Rémy SIAHAAN--GENSOLLEN
 
-How can a model track an object it can no longer see? We study online variational sequential Monte Carlo (OVSMC) in two settings.
+What can we infer about a moving object once it disappears from view? We explore this question with online variational sequential Monte Carlo (OVSMC).
 
-- In the [1D toy model](toy/), a point moves through a tunnel. A particle filter estimates its position while learning the drift and noise levels.
-- In our [reproduction of Section 5.3](https://proceedings.mlr.press/v235/mastrototaro24a.html), a recurrent model learns from pixels alone. After 61 observed frames, it generates the next 87 without seeing the simulator again.
+- In the [1D toy model](toy_model/), a point passes through a tunnel. A particle filter tracks its position and learns the drift and noise levels from noisy observations.
+- In our [reproduction of Section 5.3](paper_reproduction/REPRODUCTION.md), a recurrent model learns from pixels alone. It observes 61 frames and generates the next 87.
 
-![The simulator and one generated trajectory from each model. The vertical tick marks the end of conditioning.](data/compare.gif)
+![The simulator and one trajectory each from TensorFlow and PyTorch](paper_reproduction/data/compare.gif)
 
-The gray strip hides the agent. The animation starts at frame 41. After the tick, each model generates one possible continuation. [Implementation and training times](REPRODUCTION.md)
+The gray strip hides the agent. The animation starts at frame 41. After the tick, the models generate their own continuations without seeing any more frames from the simulator.
 
 ## Run
 
-On Linux or WSL2, install [uv](https://docs.astral.sh/uv/) and Git. The toy model runs on CPU. The video experiments use an NVIDIA GPU by default.
+Install Git and [uv](https://docs.astral.sh/uv/) on x86-64 Linux or WSL2. Run these commands from the repository root.
 
 ```bash
-./run toy          # Train and test the 1D filter
-./run tensorflow   # Train the Keras reference
-./run torch        # Train the PyTorch reproduction
-./run gif          # Compare the two trained models
+./run toy_model   # Train and test the 1D filter on CPU
+./run tf          # Train the TensorFlow/Keras reference on GPU
+./run torch       # Train the PyTorch reproduction on GPU
+./run gif         # Compare both models on the same clip
 ```
 
-The launcher installs locked dependencies and writes outputs to `results/`. See `results/toy/filter.png` and `results/compare.gif`.
+The launcher creates a separate locked environment for each model. The video experiments use an NVIDIA GPU by default. See [training times and CPU checks](paper_reproduction/REPRODUCTION.md).
+
+Outputs include `results/toy_model/filter.png` and `results/compare.gif`.
 
 [MIT license](LICENSE)

@@ -3,9 +3,12 @@ set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 cd -- "$root"
+paper="$root/paper_reproduction"
+tf="$paper/tf"
+torch="$paper/torch"
 
 setup_tensorflow() {
-    local upstream="$root/tensorflow/upstream"
+    local upstream="$tf/upstream"
     local revision=0ff85a7869a18a2970688ff11bbb7bf4a06f585e
     if [[ ! -e "$upstream" ]]; then
         git clone --no-checkout https://bitbucket.org/amastrot/ovsmc.git "$upstream"
@@ -16,29 +19,30 @@ setup_tensorflow() {
         printf 'Restore the pinned upstream checkout at %s (%s).\n' "$upstream" "$revision" >&2
         return 1
     fi
-    uv sync --locked --project tensorflow
+    uv sync --locked --project "$tf"
 }
 
 setup_cuda() {
     # TensorFlow 2.11 uses the CUDA 11 libraries and the assembler shipped with Triton.
-    uv sync --locked --project torch
-    uv pip install --target "$root/tensorflow/.cuda11" --no-deps -r tensorflow/cuda11-requirements.txt
+    uv sync --locked --project "$torch"
+    uv pip install --target "$tf/.cuda11" --no-deps -r "$tf/cuda11-requirements.txt"
 }
 
 initialize() {
     local initial="results/initial-$1.npz"
     if [[ ! -s "$initial" ]]; then
-        uv run --locked --project tensorflow python tensorflow/section53_reference.py "$initial" --seed "$1"
+        uv run --locked --project "$tf" python "$tf/section53_reference.py" "$initial" --seed "$1"
     fi
 }
 
 command="${1:-help}"
 if (( $# )); then shift; fi
 case "$command" in
-    toy|gif)
-        module=toy
-        if [[ "$command" == gif ]]; then module=ovsmc.compare; fi
-        exec uv run --locked --project torch python -m "$module" "$@"
+    toy_model|toy)
+        exec uv run --locked --project toy_model python -m toy_model "$@"
+        ;;
+    gif)
+        exec uv run --locked --project "$torch" python -m paper_reproduction.compare "$@"
         ;;
     torch)
         if [[ ! -s results/initial-2.npz && " $* " != *" --checkpoint "* ]]; then
@@ -46,35 +50,35 @@ case "$command" in
             initialize 2
         fi
         if [[ " $* " == *" --cpu "* || " $* " == *" --help "* ]]; then
-            exec uv run --locked --project torch python -m ovsmc "$@"
+            exec uv run --locked --project "$torch" python -m paper_reproduction.torch "$@"
         fi
-        uv sync --locked --project torch
-        exec "$root/gpu-run" torch env PYTHONPATH="$root" python -m ovsmc "$@"
+        uv sync --locked --project "$torch"
+        exec "$paper/gpu-run" torch env PYTHONPATH="$root" python -m paper_reproduction.torch "$@"
         ;;
-    tensorflow-original)
+    tf-original|tensorflow-original)
         setup_tensorflow
         setup_cuda
-        exec "$root/tensorflow/run-gpu" python capture_original_moving_agent.py "$root/results/original.npz"
+        exec "$tf/run-gpu" python capture_original_moving_agent.py "$root/results/original.npz"
         ;;
-    tensorflow)
+    tf|tensorflow)
         setup_tensorflow
         initialize 0
-        uv run --locked --project tensorflow python -m ovsmc.data
-        runner=("$root/tensorflow/run-gpu" python)
+        uv run --locked --project "$tf" python -m paper_reproduction.data
+        runner=("$tf/run-gpu" python)
         output="$root/results/tensorflow.npz"
         if [[ " $* " == *" --cpu "* ]]; then
-            runner=(uv run --locked --project tensorflow python)
+            runner=(uv run --locked --project "$tf" python)
             output="$root/results/cpu/tensorflow.npz"
         else
             setup_cuda
         fi
-        exec "${runner[@]}" "$root/tensorflow/run_moving_agent_graph.py" \
+        exec "${runner[@]}" "$tf/run_moving_agent_graph.py" \
             "$output" --initial "$root/results/initial-0.npz" \
             --stabilize-endpoints --evaluate "$root/results/eval_seed_100.npz" \
-            --evaluation-draws "$root/data/paper_draws.npz" "$@"
+            --evaluation-draws "$paper/data/paper_draws.npz" "$@"
         ;;
     *)
-        echo "Usage: ./run {toy|torch|tensorflow|tensorflow-original|gif} [options]"
+        echo "Usage: ./run {toy_model|torch|tf|tf-original|gif} [options]"
         [[ "$command" == help || "$command" == --help ]]
         ;;
 esac

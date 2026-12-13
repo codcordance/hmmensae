@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "data"
+DATA = ROOT / "paper_reproduction/data"
 PAPER_DRAWS = DATA / "paper_draws.npz"
 
 

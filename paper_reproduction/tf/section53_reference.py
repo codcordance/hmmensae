@@ -12,7 +12,7 @@ import numpy as np
 
 
 NETWORKS = ("mu_x", "sigma_x", "phi_x", "mu_y", "phi_y", "gru", "mu_prop", "sigma_prop")
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def export_networks(model, prefix="") -> dict:

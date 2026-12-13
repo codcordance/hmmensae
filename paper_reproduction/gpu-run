@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if (( $# < 2 )) || [[ "$1" != torch && "$1" != tensorflow ]]; then
-    printf 'Usage: %s {torch|tensorflow} COMMAND [ARG ...]\n' "$0" >&2
+if (( $# < 2 )) || [[ "$1" != torch && "$1" != tf ]]; then
+    printf 'Usage: %s {torch|tf} COMMAND [ARG ...]\n' "$0" >&2
     exit 2
 fi
 

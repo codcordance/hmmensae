@@ -2,10 +2,9 @@
 
 import math
 
-from torch.distributions import Normal
-
 import torch
 from torch import nn
+from torch.distributions import Normal
 
 LEFT, RIGHT = 0.35, 0.65
 TRUTH = (0.03, 0.02, 0.015)  # drift, process noise, observation noise

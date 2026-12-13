@@ -10,9 +10,8 @@ from pathlib import Path
 from time import perf_counter
 
 import numpy as np
-from torch.nn import functional as F
-
 import torch
+from torch.nn import functional as F
 
 from .keras import KerasAdam
 

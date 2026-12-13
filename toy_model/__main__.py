@@ -7,7 +7,6 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-
 import torch
 
 from .filter import run
@@ -44,7 +43,7 @@ def main():
         f"hidden RMSE {error_T[~visible_T].square().mean().sqrt():.4f}, "
         f"relative ESS {test_TD[:, 4].mean():.3f}"
     )
-    out = Path(__file__).resolve().parents[1] / "results" / ("bootstrap" if args.bootstrap else "toy")
+    out = Path(__file__).resolve().parents[1] / "results" / ("bootstrap" if args.bootstrap else "toy_model")
     out.mkdir(exist_ok=True, parents=True)
     torch.save(model.state_dict(), out / "model.pt")
     fig, axes = plt.subplots(3, 1, figsize=(10, 7), layout="constrained")

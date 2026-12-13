@@ -41,7 +41,7 @@ def generate_evaluation(model, paths, draw_archive=None, *, frames=148, last_obs
     import tensorflow as tf
 
     sys.path.insert(0, str(ROOT))
-    from ovsmc.data import forecast_draws
+    from paper_reproduction.data import forecast_draws
 
     result = {}
     if last_observed != 60:

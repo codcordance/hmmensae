@@ -2,9 +2,8 @@
 
 import math
 
-from torch.distributions import Normal
-
 import torch
+from torch.distributions import Normal
 
 from .model import fold, observation_score
 

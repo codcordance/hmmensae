@@ -4,10 +4,9 @@ import argparse
 from pathlib import Path
 
 import numpy as np
-
 import torch
 
-from .data import PAPER_DRAWS, ROOT, forecast_draws, moving_agent
+from ..data import PAPER_DRAWS, ROOT, forecast_draws, moving_agent
 from .filter import entrainer, load_checkpoint, parametres_transition, proposer
 from .keras import import_weights
 from .reseaux import construire_reseaux
