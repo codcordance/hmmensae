@@ -1,0 +1,52 @@
+\documentclass[tikz,border=6mm]{standalone}
+\usepackage{amsmath,amssymb}
+\usetikzlibrary{arrows.meta,calc}
+\begin{document}
+\begin{tikzpicture}[x=1cm,y=-1cm,>=Latex,semithick,
+ wire/.style={preaction={draw=white,line width=3.8pt}},
+ gen/.style={densely dashed},
+ tr/.style={densely dotted,thick},
+ gate/.style={draw,circle,inner sep=2pt,minimum size=7mm,fill=white},
+ op/.style={draw,fill=white,inner xsep=7pt,inner ysep=4pt,align=center},
+ lab/.style={font=\small,fill=white,inner sep=2pt},
+ mini/.style={font=\footnotesize,align=center},
+ dot/.style={circle,fill,inner sep=1.55pt}]
+\draw[->](.15,1.1)--(1.25,1.1)node[right]{Shared path};
+\draw[tr,->](4,1.1)--(5.1,1.1)node[right]{Conditioning (C)};
+\draw[gen,->](9,1.1)--(10.1,1.1)node[right]{Generation (G)};
+\node[dot] at (14.4,1.1){};\node[right] at (14.6,1.1){Connected junction};
+\node (sim) at (3.4,2.1){Simulator $(a_t,b_t,d_t)$};
+\node[op] (sel) at (3.4,4.1){Image switch};
+\draw[tr,->](sim)--node[left]{$y_t$}node[right,pos=.73]{C}(sel);
+\node (h) at (13,3.55){\large $h_{t-1}\in\mathbb R^{32}$};
+\node[anchor=west,mini] at (14.4,3.55){Previous GRU memory};
+\node[op](enc) at (3.4,5.75){CNN encoder\\[-1pt]\footnotesize $1{\times}32^2\to32{\times}16^2\to64{\times}8^2$\\[-1pt]\footnotesize $\to128{\times}4^2\to32{\times}1^2$};
+\draw[->](sel)--node[right,mini]{$1\times32\times32$}(enc);
+\node[op](q) at (8.5,6.65){Proposal $q_\phi$\\\small $64\to128\to128$\\\small $\mu_q,\sigma_q\in\mathbb R^{128}$};
+\node[op](p) at (16.6,6.65){Prior $p_\theta$\\\small $32\to128$\\\small $\mu_p,\sigma_p\in\mathbb R^{128}$};
+\draw[](h)--(13,4.45)node[dot]{};\draw[tr,->](13,4.45)-|(q);
+\draw[gen,->](13,4.45)-|(p);
+\draw[](enc)--(3.4,6.65)node[dot]{};\draw[tr,->](3.4,6.65)--node[below,pos=.56]{\small $e_t$ (C)}(q);
+\draw(13,4.45)--(13,17.35);
+\node[op](sam) at (8.5,9.25){$z_t=\mu+\sigma\odot\varepsilon_t$};
+\draw[tr,->](q)--node[left,pos=.68]{$q$ (C)}(sam);
+\draw[wire,gen,->](p)--(16.6,8.35)--node[above,pos=.37]{$p$ (G)}(10.73,8.35)|-(sam);
+\draw[->](sam.west)++(-1.3,0)node[left]{$\varepsilon_t\sim\mathcal N(0,I)$}--(sam);
+\node[op](f) at (8.5,11.65){$f_t=\mathrm{ReLU}(W_f z_t+b_f)$\\\small $128\to128$};
+\draw[->](sam)--node[left,pos=.5]{$z_t\in\mathbb R^{128}$}(f);
+\node[op](dec) at (16.6,12.55){CNN decoder + sigmoid\\\footnotesize $160{\times}1^2\to128{\times}4^2\to64{\times}8^2$\\\footnotesize $\to32{\times}16^2\to1{\times}32^2$};
+\draw[->](13,11.2)node[dot]{}-|(dec);
+\draw[wire,->](f)--(8.5,12.55)node[dot]{}--node[above,pos=.44]{$f_t$}(dec);
+\node[op](u) at (6,15.7){$u_t=[f_t,e_t]\in\mathbb R^{160}$};
+\draw[->](8.5,12.55)|-(u);
+\draw[->](3.4,6.65)--node[left,pos=.72]{$e_t\in\mathbb R^{32}$}(3.4,15.7)--(u);
+\draw[wire,gen,->](16.6,13.98)--(0,13.98)|-node[above,pos=.915]{G}(sel);
+\draw[->](dec)--(16.6,13.98)node[dot]{}--(16.6,14.7)node[below]{Predicted image $\hat y_t$};
+\node[lab] at (10.7,13.98){\small $\hat y_t$ fed back in G};
+\node[op,minimum width=2.1cm](gru) at (9.5,17.35){GRU};
+\draw[->](u)|-(gru.west);
+\draw[->](13,17.35)--(gru.east);
+\draw[->](gru)--(9.5,18.45)node[below]{$h_t\in\mathbb R^{32}$};
+\node[mini,align=left,anchor=west] at (5.1,3.55){CNN kernels $4\times4$, encoder strides $2,2,2,1$.\\Transposed decoder strides $1,2,2,2$.};
+\end{tikzpicture}
+\end{document}

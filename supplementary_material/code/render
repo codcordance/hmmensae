@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+./run plot_probes.py
+./run tuning.py
+./run extract.py
+if [[ "${1:-}" = --refit ]]; then ./run project.py; fi
+for fit in reference_100k tuned_900k; do ./run plot_map.py "$fit" "$@"; done
+./run comparison.py

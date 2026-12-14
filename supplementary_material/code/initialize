@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+tf=paper_reproduction/tf
+if [[ ! -d $tf/upstream ]]; then
+    git clone --no-checkout https://bitbucket.org/amastrot/ovsmc.git "$tf/upstream"
+    git -C "$tf/upstream" checkout --detach 0ff85a7869a18a2970688ff11bbb7bf4a06f585e
+fi
+[[ "$(git -C "$tf/upstream" rev-parse HEAD)" = 0ff85a7869a18a2970688ff11bbb7bf4a06f585e ]]
+for seed in {0..19}; do
+    dest="results/initial-$seed.npz"
+    if [[ ! -s "$dest" ]]; then
+        uv run --locked --project "$tf" python "$tf/section53_reference.py" "$dest" --seed "$seed"
+    fi
+done
